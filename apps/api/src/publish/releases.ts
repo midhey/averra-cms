@@ -1,6 +1,32 @@
 import { randomBytes } from 'node:crypto'
-import { mkdir, readdir, readlink, rename, rm, symlink, unlink } from 'node:fs/promises'
+import {
+  mkdir,
+  readdir,
+  readFile,
+  readlink,
+  rename,
+  rm,
+  symlink,
+  unlink,
+  writeFile,
+} from 'node:fs/promises'
 import { basename, join } from 'node:path'
+import { z } from 'zod'
+import type { BuildResult } from './queue'
+
+function jsonOrUndefined(text: string): unknown {
+  try {
+    return JSON.parse(text)
+  } catch {
+    return undefined
+  }
+}
+
+const Result = z.object({
+  buildId: z.string(),
+  warnings: z.array(z.string()).optional(),
+  peakRssBytes: z.number().optional(),
+})
 
 // Папки версий сайта на диске:
 //
@@ -34,6 +60,8 @@ const RELEASE_NAME = /^\d{8}T\d{6}Z-[0-9a-f]{6}$/
 export function siteReleases(siteDir: string) {
   const releasesDir = join(siteDir, 'releases')
   const currentLink = join(siteDir, 'current')
+  // За пределами публичной папки и ZIP сайта: предупреждения предназначены для админки.
+  const resultFile = (name: string) => join(siteDir, `.result-${name}.json`)
 
   /** Имя текущего релиза или undefined, если сайт ещё ни разу не собран */
   async function current() {
@@ -76,10 +104,24 @@ export function siteReleases(siteDir: string) {
     currentLink,
     current,
 
-    /** Имя текущего релиза, если его сделала сборка buildId (releaseName), иначе undefined */
-    async madeBy(buildId: string) {
-      const name = await current()
-      return name?.endsWith(`-${buildId.slice(0, 6)}`) ? name : undefined
+    /** Итог сборки, только если current подтверждает, что её релиз стал текущим. */
+    async madeBy(buildId: string): Promise<BuildResult | undefined> {
+      const release = await current()
+      if (!release?.endsWith(`-${buildId.slice(0, 6)}`)) return undefined
+      let stored: string
+      try {
+        stored = await readFile(resultFile(release), 'utf8')
+      } catch (error) {
+        // Релизы прежних версий имели только короткий id в имени.
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { release }
+        throw error
+      }
+      // Файл мог не дописаться (сбой питания). Чья это сборка, по нему уже не узнать: она считается
+      // прерванной, и сайт соберётся заново. Ошибка здесь не дала бы API запуститься
+      const result = Result.safeParse(jsonOrUndefined(stored))
+      if (!result.success || result.data.buildId !== buildId) return undefined
+      const { buildId: _id, ...details } = result.data
+      return { release, ...details }
     },
 
     /** Путь папки релиза по имени */
@@ -94,8 +136,10 @@ export function siteReleases(siteDir: string) {
     },
 
     /** Готовая сборка: временная папка становится релизом name, а он — текущим */
-    async publish(tmpDir: string, name: string) {
+    async publish(tmpDir: string, name: string, result?: z.input<typeof Result>) {
       await rename(tmpDir, join(releasesDir, name))
+      // Запись до подмены ссылки: после неё сбой процесса уже не должен потерять итог.
+      if (result) await writeFile(resultFile(name), JSON.stringify(result))
       await activate(name)
     },
 
@@ -123,8 +167,10 @@ export function siteReleases(siteDir: string) {
         ...releases.filter((name) => !kept.has(name)),
         ...entries.filter((entry) => entry.startsWith(TMP_PREFIX)),
       ]
-      for (const name of removed)
+      for (const name of removed) {
         await rm(join(releasesDir, name), { recursive: true, force: true })
+        if (RELEASE_NAME.test(name)) await rm(resultFile(name), { force: true })
+      }
       return removed
     },
   }

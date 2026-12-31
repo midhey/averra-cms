@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { DraftVersion } from './draft-version'
 import { Uuid } from './id'
 import { legalPages } from './legal'
 import {
@@ -127,6 +128,13 @@ export type PageMoveTarget = z.infer<typeof PageMoveTarget>
 export const PageMoveInput = PageMoveTarget.extend({
   updatedAt: PageDraftVersion.optional(),
   page: Uuid().optional(),
+  planVersion: DraftVersion.optional(),
+})
+
+/** Что именно человек подтвердил в окне удаления раздела */
+export const PageRemovalQuery = z.strictObject({
+  page: Uuid().optional(),
+  planVersion: DraftVersion.optional(),
 })
 export type PageMoveInput = z.infer<typeof PageMoveInput>
 

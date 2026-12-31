@@ -18,7 +18,7 @@ import {
   TextFieldDef,
 } from './custom-blocks'
 import { stableJson } from './draft-version'
-import { RecordTypeKey } from './field-keys'
+import { CustomFieldName, RecordTypeKey } from './field-keys'
 import { Uuid } from './id'
 import { ExistingPageSlug, PageDraftVersion, PageSegment, PageSeo, PageTitle } from './page'
 
@@ -201,6 +201,7 @@ export const RecordTypeSave = z.strictObject({
   title: RecordTypeTitle,
   accusative: RecordTypeAccusative,
   section: ExistingPageSlug.nullable(),
+  sectionPage: Uuid().optional(),
   ownPages: z.boolean(),
   fields: RecordFields,
   updatedAt: PageDraftVersion.optional(),
@@ -702,6 +703,8 @@ export type NewRecord = z.infer<typeof NewRecord>
 
 /** Сохранение черновика записи. updatedAt — версия черновика, как у страницы */
 export const RecordDraftSave = z.strictObject({
+  // При очистке необязательного поля его ключ исчезает из values.
+  cleared: z.array(CustomFieldName).max(CUSTOM_BLOCK_LIMITS.fieldsPerLevel).optional(),
   title: PageTitle,
   content: RecordContent,
   updatedAt: PageDraftVersion.optional(),

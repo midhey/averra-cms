@@ -327,6 +327,45 @@ describe.each(parts)('владелец меняет вид, администра
     expect(screen.queryByText(/^Вид изменил владелец/)).toBeNull()
   })
 
+  it('во время сохранения вернули прежний текст: он остаётся правкой', {
+    timeout: cabinetTestTimeout,
+  }, async () => {
+    const user = userEvent.setup()
+    const reply = Promise.withResolvers<Response>()
+    await renderHeader('owner', { draft, published: draft }, (method, path) => {
+      if (path !== `/${item.part}`) return
+      if (method === 'PUT') return reply.promise
+      if (item.part === 'footer')
+        return Response.json({
+          draft: item.draft,
+          version: 'v1',
+          published: null,
+          unpublished: true,
+          policy: { slug: 'privacy', published: false },
+          consent: { slug: 'consent', published: false },
+          cookieSettings: false,
+          contacts: null,
+        })
+    })
+    await user.click(screen.getByRole('tab', { name: item.tab }))
+    expect(field().value).toBe('Школа')
+    await user.clear(field())
+    await user.type(field(), 'Курсы')
+    await user.click(button(item.save))
+    await user.clear(field())
+    await user.type(field(), 'Школа')
+    reply.resolve(
+      Response.json({
+        draft: { ...item.draft, [item.key]: 'Курсы' },
+        version: 'v2',
+        unpublished: true,
+      }),
+    )
+    await waitFor(() => expect(button(item.save).getAttribute('aria-busy')).toBeNull())
+    expect(field().value).toBe('Школа')
+    expect(disabled(button(item.save))).toBe(false)
+  })
+
   it('вернули версию из истории и набрали прежний текст — на сайт идёт набранное', {
     timeout: cabinetTestTimeout,
   }, async () => {

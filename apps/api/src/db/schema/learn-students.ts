@@ -121,6 +121,7 @@ export const learnProgress = pgTable(
       .references(() => learnLessons.id, { onDelete: 'cascade' }),
     score: doublePrecision().notNull(),
     completedAt: text().notNull(),
+    passedAt: text(),
   },
   (table) => [
     primaryKey({ columns: [table.studentId, table.lessonId] }),

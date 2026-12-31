@@ -1,8 +1,9 @@
-import { legalPages, type PageContent, sameSiteRest } from '@averra/schema'
+import { legalPages, normalizeRedirectPath, type PageContent } from '@averra/schema'
 import { eq } from 'drizzle-orm'
 import type { Db } from '../../db/client'
 import { pages } from '../../db/schema'
 import type { Tx } from '../../mail/outbox'
+import { staticPagePath } from '../shared/site-url'
 import { readStoredSettings } from '../shared/stored-settings'
 
 // Кто ссылается на страницу как на политику конфиденциальности или согласие на обработку
@@ -16,12 +17,19 @@ import { readStoredSettings } from '../shared/stored-settings'
  * . и .. он сворачивает сам (/docs/../slug откроет тот же документ)
  */
 function pointsTo(href: unknown, { addresses, siteUrl }: Target) {
-  if (typeof href !== 'string' || href.startsWith('//')) return false
-  const own = href.startsWith('/') ? href : sameSiteRest(href, siteUrl)
-  if (own === undefined) return false
-  // Хост — любой: склейка, а не второй аргумент URL, чтобы путь с // не стал адресом другого сайта
-  const path = new URL(`https://site${own}`).pathname.replace(/\/+$/, '')
-  return addresses.some((slug) => path === `/${slug}`)
+  if (typeof href !== 'string' || !/^(?:https?:)?\//i.test(href)) return false
+  if (!siteUrl && !/^\/[^/\\]/.test(href)) return false
+  try {
+    const site = new URL(siteUrl || 'https://site')
+    const url = new URL(href, site)
+    // Запрос по http на том же домене сервер переводит на https.
+    if (site.protocol === 'https:' && url.protocol === 'http:' && !url.port) url.protocol = 'https:'
+    if (url.origin !== site.origin) return false
+    const path = staticPagePath(normalizeRedirectPath(url.pathname))
+    return addresses.some((slug) => path === `/${slug}`)
+  } catch {
+    return false
+  }
 }
 
 type Target = { addresses: readonly string[]; siteUrl: string | null }

@@ -122,6 +122,7 @@ function RecordEditor({ siteId, siteUrl, access, type, record }: RecordEditorPro
   )
   const [slug, setSlug] = useState(record.slug)
   const [found, setFound] = useState<RecordErrors>(noErrors)
+  const [moving, setMoving] = useState(false)
   const [reloading, setReloading] = useState(false)
   const version = useRef(record.updatedAt)
   const sent = useRef(form)
@@ -160,7 +161,7 @@ function RecordEditor({ siteId, siteUrl, access, type, record }: RecordEditorPro
     const fresh = recordFormOf(next)
     version.current = next.updatedAt
     setServer(next)
-    setDropped((all) => (keepEdits ? { ...all, ...droppedEdits(keepEdits, stored, fresh) } : {}))
+    setDropped((all) => (keepEdits ? { ...all, ...droppedEdits(keepEdits, saved, fresh) } : {}))
     setSaved((current) => (keepEdits ? keepRemoved(type.fields, current, fresh) : fresh))
     setForm((current) => (keepEdits ? keepEditedDuringSave(keepEdits, current, fresh) : fresh))
     queryClient.setQueryData(queryKeys.record(siteId, next.id), next)
@@ -210,7 +211,13 @@ function RecordEditor({ siteId, siteUrl, access, type, record }: RecordEditorPro
       }
     },
     async saveRequest(body) {
-      const res = await recordApi.$put({ param, json: { ...body, updatedAt: version.current } })
+      const cleared = Object.keys(saved.values).filter(
+        (name) => !Object.hasOwn(body.content.values, name),
+      )
+      const res = await recordApi.$put({
+        param,
+        json: { ...body, ...(cleared.length > 0 && { cleared }), updatedAt: version.current },
+      })
       if (res.status !== 200) throw await apiRequestError(res)
       return res.json()
     },
@@ -299,8 +306,10 @@ function RecordEditor({ siteId, siteUrl, access, type, record }: RecordEditorPro
     },
   })
 
+  const busy = moving || reloading || draft.pending || unpublish.isPending
+
   async function askUnpublish() {
-    if (unpublish.isPending || draft.pending) return
+    if (busy) return
     const yes = await confirm({
       title: `Снять «${recordName(server.title)}» с сайта?`,
       description:
@@ -357,10 +366,10 @@ function RecordEditor({ siteId, siteUrl, access, type, record }: RecordEditorPro
     <p className={mutedClassName}>Новый адрес ещё не применён: нажмите «Сменить адрес».</p>
   )
   const actionProps = {
-    draft,
+    draft: { ...draft, pending: busy },
     showPublish: publishable,
     note: slugNote,
-    onLoadFresh: reload,
+    ...(!busy || reloading ? { onLoadFresh: reload } : {}),
     loadingFresh: reloading,
   }
   const gaps = pageGapsOf(server.pageGaps)
@@ -373,7 +382,12 @@ function RecordEditor({ siteId, siteUrl, access, type, record }: RecordEditorPro
     </>
   )
   const withdraw = live && publishable && (
-    <Button variant="quiet" loading={unpublish.isPending} onClick={() => void askUnpublish()}>
+    <Button
+      variant="quiet"
+      aria-disabled={busy || undefined}
+      loading={unpublish.isPending}
+      onClick={() => void askUnpublish()}
+    >
       Снять с сайта
     </Button>
   )
@@ -462,7 +476,8 @@ function RecordEditor({ siteId, siteUrl, access, type, record }: RecordEditorPro
                   slug={slug}
                   onSlugChange={setSlug}
                   canMove={canMovePages(access)}
-                  busy={draft.pending || reloading}
+                  busy={busy}
+                  onMoving={setMoving}
                   version={() => version.current}
                   onMoved={(next) => {
                     accept(next, saved)

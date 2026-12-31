@@ -305,6 +305,32 @@ describe('серия и прогресс', () => {
   })
 })
 
+it('датирует сертификат днём первой успешной пересдачи при обоих порядках синхронизации', () => {
+  const retryDay = '2026-12-10'
+  const failed = completeLesson(initialState(), outline, lesson, { correct: 2, score: 0.4 }, today)
+  const passed = completeLesson(failed, outline, lesson, { correct: 5, score: 1 }, retryDay)
+  const other = completeLesson(
+    failed,
+    outline,
+    { ...lesson, id: 'second' },
+    { correct: 1, score: 1 },
+    tomorrow,
+  )
+  const stamp = `${retryDay}T12:00:00.000Z`
+  const first = learnBatches(initialState(), failed, stamp)
+  const phone = learnBatches(failed, other, stamp)
+  const computer = learnBatches(failed, passed, stamp)
+  for (const parts of [
+    [...phone, ...computer],
+    [...computer, ...phone],
+  ]) {
+    const { state } = [...first, ...parts].reduce(applyLearnBatch, emptySnapshot())
+    const awarded = courseProgress(awardCertificates(state, [outline]), 'english')
+    expect(awarded.certificates).toEqual({ a1: retryDay })
+    expect(awarded.lessons.first).toMatchObject({ completedAt: today, passedAt: retryDay })
+  }
+})
+
 it('выдаёт сертификат уровня, уроки которого прошли без связи на двух устройствах', () => {
   const now = `${tomorrow}T12:00:00.000Z`
   const passed = (lessonId: string, day: string) =>

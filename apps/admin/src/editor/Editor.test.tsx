@@ -7,6 +7,7 @@ import {
   setupZodMessages,
 } from '@averra/schema'
 import { defaultTheme } from '@averra/tokens'
+import { useRouterState } from '@tanstack/react-router'
 import { act, cleanup, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -1088,6 +1089,66 @@ describe('конфликт версий: правки человека не пр
       updatedAt: '2026-10-15T00:00:00Z',
     })
   })
+
+  it.each(['копия', 'перенос'])(
+    '%s: ответ после ухода оставляет открытой новую форму',
+    async (action) => {
+      const user = userEvent.setup()
+      const pending = Promise.withResolvers<Response>()
+      const started = vi.fn()
+      const page = { ...published, slug: 'sale' }
+      const moves = [{ from: 'sale', to: 'offers', title: page.title, published: true }]
+      vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+        const path = new URL(input, window.location.origin).pathname
+        if (path.endsWith('/pages/sale'))
+          return init?.method === 'PUT'
+            ? draftChanged('Черновик страницы изменили')
+            : Response.json(page)
+        if (path.endsWith('/pages'))
+          return init?.method === 'POST'
+            ? Response.json({ ...page, slug: 'sale-kopiya' }, { status: 201 })
+            : Response.json([page])
+        if (path.endsWith('/move') && init?.method !== 'POST')
+          return Response.json({ moves, planVersion: 'plan-1' })
+        if (path.endsWith('/move') || path.endsWith('/sale-kopiya')) {
+          started()
+          return pending.promise
+        }
+        return Response.json({ items: [], maxBytes: 1024 })
+      })
+      function Screen() {
+        const path = useRouterState({ select: (state) => state.location.pathname })
+        return path === '/pages/sale' ? (
+          <Editor site={site} page={page} addressChanged />
+        ) : (
+          <input key={path} aria-label="Телефон" />
+        )
+      }
+      const { router, queryClient } = await renderWithRouter(<Screen />, '/pages/sale')
+      if (action === 'копия') {
+        await user.type(screen.getByLabelText('Заголовок страницы'), '!')
+        await user.click(screen.getByRole('button', { name: 'Сохранить' }))
+        await user.click(
+          await screen.findByRole('button', { name: 'Сохранить как новую страницу' }),
+        )
+      } else {
+        await user.click(screen.getByRole('button', { name: 'Раздел и адрес' }))
+        const dialog = within(await screen.findByRole('dialog'))
+        await user.clear(dialog.getByLabelText('Адрес'))
+        await user.type(dialog.getByLabelText('Адрес'), 'offers{Enter}')
+      }
+      await vi.waitFor(() => expect(started).toHaveBeenCalled())
+      await act(() =>
+        router.navigate({ to: '/pages/$slug', params: { slug: 'contacts' }, ignoreBlocker: true }),
+      )
+      await user.type(await screen.findByLabelText('Телефон'), '123')
+      const refresh = vi.spyOn(queryClient, 'invalidateQueries')
+      await act(async () => pending.resolve(Response.json({ page, moves })))
+      await vi.waitFor(() => expect(refresh).toHaveBeenCalled())
+      expect(router.state.location.pathname).toBe('/pages/contacts')
+      expect(screen.getByDisplayValue('123')).toBeTruthy()
+    },
+  )
 
   it('пока правки уходят в новую страницу, форма новых не принимает; сбой — снова открыта', async () => {
     const user = userEvent.setup()

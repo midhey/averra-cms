@@ -34,6 +34,32 @@ describe('папки версий сайта', () => {
     expect([second, first].sort()).toEqual([first, second])
   })
 
+  it('итог релиза принадлежит полному id сборки, даже если начало совпадает', async () => {
+    const releases = await tempSite()
+    const buildId = randomUUID()
+    const name = releaseName(new Date(), buildId)
+    await releases.publish(await releases.prepare(name), name, { buildId, warnings: ['Блок'] })
+    expect(await releases.madeBy(buildId)).toEqual({ release: name, warnings: ['Блок'] })
+    expect(await releases.madeBy(buildId.slice(0, 6) + randomUUID().slice(6))).toBeUndefined()
+    expect(await readdir(releases.currentLink)).toEqual([])
+  })
+
+  it('недописанный файл итога не роняет сверку: сборка считается прерванной', async () => {
+    const dir = join(tmpdir(), `cms-releases-${randomUUID()}`)
+    dirs.push(dir)
+    const releases = siteReleases(dir)
+    const buildId = randomUUID()
+    const name = releaseName(new Date(), buildId)
+    await releases.publish(await releases.prepare(name), name, { buildId })
+    for (const broken of ['{"buildId":"', '', '{"warnings":[]}']) {
+      await writeFile(join(dir, `.result-${name}.json`), broken)
+      expect(await releases.madeBy(buildId)).toBeUndefined()
+    }
+    // Файла нет вовсе — релиз прежней версии API: сверка по началу id в имени
+    await rm(join(dir, `.result-${name}.json`))
+    expect(await releases.madeBy(buildId)).toEqual({ release: name })
+  })
+
   it('до первой сборки текущей версии нет', async () => {
     const releases = await tempSite()
     expect(await releases.current()).toBeUndefined()

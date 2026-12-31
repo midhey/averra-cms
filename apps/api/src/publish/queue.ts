@@ -53,7 +53,7 @@ export type PublishQueueDeps = {
   db: Db
   build: SiteBuild
   /** Релиз, который сейчас на сайте, если его сделала эта сборка. Без него — не узнаём (тесты) */
-  releaseOf?: (siteId: string, buildId: string) => Promise<string | undefined>
+  releaseOf?: (siteId: string, buildId: string) => Promise<BuildResult | undefined>
   log: (message: string) => void
   now?: () => Date
   /**
@@ -95,6 +95,8 @@ export function createPublishQueue({
   // Сборки, которые идут в этом процессе: markInterrupted не должен счесть их прерванными
   // перезапуском. Вторая защита к порядку в index.ts (пометка до serve())
   const running = new Set<string>()
+  // До записи итога не меняем current ещё раз: при перезапуске он подтверждает активацию.
+  const pending = new Map<string, { id: string; result: BuildResult; at: Date }>()
   let loop: Promise<void> | undefined
   let stopped = false
   // Остановка API прерывает идущую сборку: ждать её до PUBLISH_TIMEOUT_SECONDS при docker stop
@@ -128,6 +130,11 @@ export function createPublishQueue({
   }
 
   async function runOne(siteId: string) {
+    const previous = pending.get(siteId)
+    if (previous) {
+      await repo.succeed(previous.id, previous.result, previous.at)
+      pending.delete(siteId)
+    }
     const id = await repo.start(siteId, now())
     // Ждущей сборки нет: её взял прежний проход (сайт встал в очередь второй раз, пока
     // сборка ещё не началась) или сайт удалили
@@ -168,13 +175,18 @@ export function createPublishQueue({
       log(`Сайт ${siteId}: не выведено при сборке — ${warnings.length}:\n${warnings.join('\n')}`)
     }
     const at = now()
-    await record(() => repo.succeed(id, result, at))
+    try {
+      await record(() => repo.succeed(id, result, at))
+    } catch (error) {
+      pending.set(siteId, { id, result, at })
+      throw error
+    }
   }
 
   /**
    * Пишет итог сборки, а при сбое базы — ещё раз. Сбой записи не делает сборку упавшей: новая версия
-   * уже на сайте. Не записалось совсем — сборка остаётся в журнале «идёт», и следующий старт API
-   * разберётся с ней по тому, что на диске (markInterrupted)
+   * уже на сайте. Не записалось совсем — сборка остаётся в журнале «идёт», очередь повторит запись
+   * при опросе журнала или перед следующей сборкой. После перезапуска поможет markInterrupted
    */
   async function record(write: () => Promise<void>) {
     for (const pause of recordRetriesMs) {
@@ -247,6 +259,7 @@ export function createPublishQueue({
     if (stopped || polling) return
     polling = true
     try {
+      for (const siteId of pending.keys()) enqueue(siteId)
       for (const siteId of await repo.queuedSites()) enqueue(siteId)
     } catch (error) {
       log(`Не удалось проверить журнал сборок: ${String(errorForLog(error))}`)
@@ -263,8 +276,8 @@ export function createPublishQueue({
     if (!releaseOf) return
     for (const { id, siteId } of await repo.runningBuilds()) {
       if (running.has(id)) continue
-      const release = await releaseOf(siteId, id)
-      if (release !== undefined) await repo.succeed(id, { release }, now())
+      const result = await releaseOf(siteId, id)
+      if (result) await repo.succeed(id, result, now())
     }
   }
 

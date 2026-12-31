@@ -215,7 +215,7 @@ export function learnAuthoringRoutes(
       )
       // Тело { seen } — что видел человек (LearnPublishSeen): изменившееся после — 409 со списком.
       // Без тела публикуется всё, что в черновиках, как раньше. Юнит уходит из купленного модуля —
-      // 409 paid_access, пока в теле нет paid: 'confirm'
+      // 409 paid_access, пока в теле нет paid: 'confirm' и актуальной salesVersion
       .post(
         '/:slug/publish',
         course,
@@ -225,10 +225,15 @@ export function learnAuthoringRoutes(
         validate('json', LearnPublishDraft),
         async (c) => {
           const { siteId, slug } = c.req.valid('param')
-          const { seen, paid } = c.req.valid('json')
+          const { seen, paid, salesVersion } = c.req.valid('json')
           return reply(
             c,
-            await learn.publish(siteId, slug, { type: 'course', seen, paid }, publisher(c)),
+            await learn.publish(
+              siteId,
+              slug,
+              { type: 'course', seen, paid, salesVersion },
+              publisher(c),
+            ),
             200,
           )
         },
@@ -242,10 +247,15 @@ export function learnAuthoringRoutes(
         validate('json', LearnPublishDraft),
         async (c) => {
           const { siteId, slug, id } = c.req.valid('param')
-          const { seen, paid } = c.req.valid('json')
+          const { seen, paid, salesVersion } = c.req.valid('json')
           return reply(
             c,
-            await learn.publish(siteId, slug, { type: 'unit', id, seen, paid }, publisher(c)),
+            await learn.publish(
+              siteId,
+              slug,
+              { type: 'unit', id, seen, paid, salesVersion },
+              publisher(c),
+            ),
             200,
           )
         },
@@ -258,10 +268,15 @@ export function learnAuthoringRoutes(
         validate('json', LearnPublishUnits),
         async (c) => {
           const { siteId, slug } = c.req.valid('param')
-          const { ids, seen, paid } = c.req.valid('json')
+          const { ids, seen, paid, salesVersion } = c.req.valid('json')
           return reply(
             c,
-            await learn.publish(siteId, slug, { type: 'units', ids, seen, paid }, publisher(c)),
+            await learn.publish(
+              siteId,
+              slug,
+              { type: 'units', ids, seen, paid, salesVersion },
+              publisher(c),
+            ),
             200,
           )
         },
@@ -275,7 +290,7 @@ export function learnAuthoringRoutes(
         validate('json', LearnLessonPublish),
         async (c) => {
           const { siteId, slug, id } = c.req.valid('param')
-          const { revision, access: seenAccess } = c.req.valid('json')
+          const { revision, access: seenAccess, unitAccess } = c.req.valid('json')
           // Открывают урок владелец и администратор. Публикация редактора применяет из черновика
           // доступа только закрытие, чтобы новый материал не ушёл открытым (authoring-repo.ts).
           const access = can(c.var.siteRole, 'learn.manage')
@@ -284,7 +299,7 @@ export function learnAuthoringRoutes(
             await learn.publish(
               siteId,
               slug,
-              { type: 'lesson', id, revision, access, seenAccess },
+              { type: 'lesson', id, revision, access, seenAccess, unitAccess },
               publisher(c),
             ),
             200,
@@ -334,7 +349,7 @@ export function learnAuthoringRoutes(
         const sales = await learn.unitSales(siteId, slug, id)
         return sales ? c.json(sales, 200) : c.json(notFound('Юнит не найден'), 404)
       })
-      // ?paid=confirm — владелец видел число платных доступов и товаров. Без него такой юнит — 409
+      // Подтверждение относится только к той версии выдач и товаров, которую видел владелец.
       .delete(
         '/:slug/units/:id',
         item,
@@ -343,8 +358,17 @@ export function learnAuthoringRoutes(
         validate('query', LearnUnitRemoveQuery),
         async (c) => {
           const { siteId, slug, id } = c.req.valid('param')
-          const confirmed = c.req.valid('query').paid === 'confirm'
-          return reply(c, await learn.archiveUnit(siteId, slug, id, confirmed), 200)
+          const { paid, salesVersion } = c.req.valid('query')
+          return reply(
+            c,
+            await learn.archiveUnit(
+              siteId,
+              slug,
+              id,
+              paid === 'confirm' ? salesVersion : undefined,
+            ),
+            200,
+          )
         },
       )
       .delete('/:slug/lessons/:id', item, remove, landing, async (c) => {

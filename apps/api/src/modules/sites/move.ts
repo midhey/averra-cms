@@ -1,5 +1,6 @@
 import {
   type AddressEntry,
+  draftVersion,
   findRedirect,
   isInsidePage,
   type PageMoveInput,
@@ -69,7 +70,7 @@ export const lockedPages = (tx: Tx, siteId: string) =>
 type PageRow = Awaited<ReturnType<typeof lockedPages>>[number]
 
 /** Занятый адрес: страница или запись. onSite — по нему сейчас что-то открывается */
-export type OccupiedAddress = AddressEntry & { onSite: boolean }
+export type OccupiedAddress = AddressEntry & { onSite: boolean; id: string }
 
 /** Все занятые адреса сайта: страницы (без шаблонов — у них адресов нет) и записи */
 export const occupiedAddresses = (
@@ -82,10 +83,16 @@ export const occupiedAddresses = (
 ): OccupiedAddress[] => [
   ...rows.flatMap(({ id, slug, title, published, recordTypeId }) =>
     recordTypeId === null
-      ? [{ slug, title, onSite: published !== null, section: sections.has(id) }]
+      ? [{ id, slug, title, onSite: published !== null, section: sections.has(id) }]
       : [],
   ),
-  ...addresses.map(({ slug, title, record, live }) => ({ slug, title, record, onSite: live })),
+  ...addresses.map(({ slug, title, record, live }) => ({
+    id: record,
+    slug,
+    title,
+    record,
+    onSite: live,
+  })),
 ]
 
 /** Страницы, которые служат разделами типов записей */
@@ -193,8 +200,8 @@ async function rememberClosed(tx: Tx, siteId: string, closed: readonly ClosedAdd
 }
 
 /**
- * Меняет адреса и всё, что на них ссылается. Версии черновиков (updatedAt) не трогает: человек, у
- * которого страница открыта, сохранит её без спора. История публикаций остаётся как была. true —
+ * Меняет адреса и всё, что на них ссылается. Меняем версию только у исправленных
+ * черновиков, иначе открытая вкладка вернёт старые ссылки. История публикаций остаётся как была. true —
  * на сайте что-то поменялось, его надо собрать заново. rows — страницы под блокировкой, addresses —
  * записи с адресами до переноса. Адрес записи складывается из раздела и своей части: их вызывающий
  * уже поменял сам, а страницы меняет эта функция. Записи может не быть среди addresses: у типа не было
@@ -321,7 +328,13 @@ export async function applyMoves(
     if (published) onSite = true
     await tx
       .update(pages)
-      .set({ ...(draft && { draft }), ...(published && { published }) })
+      .set({
+        ...(draft && {
+          draft,
+          updatedAt: sql`greatest(${new Date().toISOString()}::timestamptz, ${pages.updatedAt} + interval '1 millisecond')`,
+        }),
+        ...(published && { published }),
+      })
       .where(eq(pages.id, row.id))
   }
   for (const row of linked) {
@@ -332,7 +345,13 @@ export async function applyMoves(
     if (published) onSite = true
     await tx
       .update(records)
-      .set({ ...(draft && { draft }), ...(published && { published }) })
+      .set({
+        ...(draft && {
+          draft,
+          updatedAt: sql`greatest(${new Date().toISOString()}::timestamptz, ${records.updatedAt} + interval '1 millisecond')`,
+        }),
+        ...(published && { published }),
+      })
       .where(eq(records.id, row.id))
   }
 
@@ -340,7 +359,7 @@ export async function applyMoves(
   const headerDraft = changed(site.headerDraft, mover.header(site.headerDraft))
   const footerPublished = changed(site.footerPublished, mover.footer(site.footerPublished))
   const footerDraft = changed(site.footerDraft, mover.footer(site.footerDraft))
-  const settings = changed(site.settings, mover.settings(site.settings))
+  const settings = changed(site.settings, mover.settings(site.settings, opened))
   const patch = {
     ...(headerPublished && { headerPublished }),
     ...(headerDraft && { headerDraft }),
@@ -473,6 +492,22 @@ async function sectionProblem(db: Db | Tx, siteId: string, slug: string) {
   )
 }
 
+// Даже с тем же названием по прежнему адресу уже может быть другая страница.
+// При удалении сам раздел не входит в moves, но его публикация тоже важна.
+function addressPlan(
+  slug: string,
+  planned: readonly PlannedPageMove[],
+  occupied: readonly OccupiedAddress[],
+) {
+  const moves = moveViews(planned, occupied)
+  const bySlug = new Map(occupied.map((entry) => [entry.slug, entry]))
+  const planVersion = draftVersion({
+    root: bySlug.get(slug),
+    moves: moves.map((move) => ({ ...move, id: bySlug.get(move.from)?.id })),
+  })
+  return { moves, planVersion }
+}
+
 /** Какие адреса сменит перенос — для диалога. Ничего не записывает */
 export async function previewMove(
   db: Db,
@@ -483,7 +518,7 @@ export async function previewMove(
   const occupied = await outline(db, siteId)
   const plan = await movePlan(db, siteId, occupied, slug, target)
   return plan.ok
-    ? { kind: 'moves' as const, moves: moveViews(plan.moves, occupied) }
+    ? { kind: 'moves' as const, ...addressPlan(slug, plan.moves, occupied) }
     : problemOf(plan)
 }
 
@@ -494,7 +529,7 @@ export async function previewRemoval(db: Db, siteId: string, slug: string) {
   const occupied = await outline(db, siteId)
   const plan = planPageRemoval(occupied, slug)
   return plan.ok
-    ? { kind: 'moves' as const, moves: moveViews(plan.moves, occupied) }
+    ? { kind: 'moves' as const, ...addressPlan(slug, plan.moves, occupied) }
     : problemOf(plan)
 }
 
@@ -506,7 +541,7 @@ export function movePage(
   db: Db,
   siteId: string,
   slug: string,
-  { updatedAt, page: expected, ...target }: PageMoveInput,
+  { updatedAt, page: expected, planVersion, ...target }: PageMoveInput,
   deps: MoveDeps,
 ) {
   return db.transaction(async (tx) => {
@@ -522,15 +557,15 @@ export function movePage(
     if (updatedAt !== undefined && row.updatedAt.getTime() !== Date.parse(updatedAt)) {
       return { kind: 'changed' as const }
     }
+    const confirmed = addressPlan(slug, plan.moves, occupied)
+    if (planVersion !== undefined && confirmed.planVersion !== planVersion)
+      return { kind: 'plan-changed' as const }
     const rebuild = await applyMoves(tx, siteId, { rows, addresses }, plan.moves, deps)
     const [page] = await tx.select().from(pages).where(eq(pages.id, row.id))
     if (!page) throw new Error('База не вернула перенесённую страницу')
-    return { kind: 'moved' as const, page, moves: moveViews(plan.moves, occupied), rebuild }
+    return { kind: 'moved' as const, page, moves: confirmed.moves, rebuild }
   })
 }
-
-const wasMoved = async (tx: Tx, pageId: string) =>
-  (await tx.select().from(pageMoves).where(eq(pageMoves.pageId, pageId)).limit(1)).length > 0
 
 /** По адресу уже не та страница, которую видел человек: ту перенесли или удалили */
 const isOther = (page: { id: string }, expected: string | undefined) =>
@@ -551,8 +586,9 @@ export function removePage(
     canMove,
     learnEnabled,
     page: expected,
+    planVersion,
     ...deps
-  }: MoveDeps & LinkDeps & { canMove: boolean; page?: string | undefined },
+  }: MoveDeps & LinkDeps & { canMove: boolean; page: string; planVersion?: string | undefined },
 ) {
   return db.transaction(async (tx) => {
     await lockPageTree(tx, siteId)
@@ -560,11 +596,6 @@ export function removePage(
     const removed = rows.find((page) => page.slug === slug)
     if (removed && isOther(removed, expected)) return { kind: 'changed' as const }
     if (removed) {
-      // Вкладка прежней админки страницу не называет. На адрес, куда страницу перенесли, она могла
-      // решить удалить не её
-      if (expected === undefined && (await wasMoved(tx, removed.id))) {
-        return { kind: 'changed' as const }
-      }
       const live = removed.published
         ? [{ slug, addresses: await pageAddresses(tx, siteId, removed) }]
         : []
@@ -593,6 +624,9 @@ export function removePage(
     if (!plan.ok) return problemOf(plan)
     if (plan.moves.length > 0 && !canMove) return { kind: 'move-refused' as const }
     if (!removed) throw new Error('План удаления разошёлся со страницами сайта')
+    const confirmed = addressPlan(slug, plan.moves, occupied)
+    if (planVersion !== undefined && confirmed.planVersion !== planVersion)
+      return { kind: 'plan-changed' as const }
     await renewSectionTypes(tx, [removed.id])
     // Сначала сама страница: на её адрес может подняться вложенная
     await tx.delete(pages).where(eq(pages.id, removed.id))
@@ -600,7 +634,7 @@ export function removePage(
     const lifted = await applyMoves(tx, siteId, { rows: rest, addresses }, plan.moves, deps)
     return {
       kind: 'removed' as const,
-      moves: moveViews(plan.moves, occupied),
+      moves: confirmed.moves,
       rebuild: removed.published !== null || lifted,
     }
   })

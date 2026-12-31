@@ -41,6 +41,10 @@ kill_worker() {
   kill -9 "$(cat "${project:-$S/../averra}/.update-pid")" 2>/dev/null
 }
 kill_self() {
+  if [[ -n "$FAKE_MAIN_PID" ]]; then
+    kill -9 "$FAKE_MAIN_PID"
+    return
+  fi
   local victims=() pid=$PPID
   while [[ "$pid" =~ ^[0-9]+$ && "$pid" -gt 1 ]] && command_of "$pid" | grep -q 'averra\.sh'; do
     victims+=("$pid")
@@ -64,6 +68,10 @@ fi
 # SIGTERM (как Ctrl+C или обрыв SSH) — его ловит trap; сам вызов не выполняется
 if [[ -n "${FAKE_SIGNAL_SELF_ON:-}" && "$args" =~ $FAKE_SIGNAL_SELF_ON && ! -e "$S/signalled" ]]; then
   : > "$S/signalled"
+  if [[ -n "$FAKE_MAIN_PID" ]]; then
+    kill -TERM "$FAKE_MAIN_PID"
+    exit 1
+  fi
   pid=$PPID
   main=''
   while [[ "$pid" =~ ^[0-9]+$ && "$pid" -gt 1 ]] && command_of "$pid" | grep -q 'averra\.sh'; do
@@ -130,6 +138,12 @@ required_query() {
     *) return 1 ;;
   esac
 }
+if [[ -n "$FAKE_DB_HANGS_ONCE" && "$args" =~ $FAKE_DB_HANGS_ONCE && ! -e "$S/hung-once" ]]; then
+  : > "$S/hung-once"
+  if [[ -x /usr/bin/sleep ]]; then /usr/bin/sleep 10; else /bin/sleep 10; fi
+  echo "$args" >> "$S/db-hang-finished"
+  exit 2
+fi
 # FAKE_DB_HANGS_FROM: с первого вызова под это выражение обращения к базе принимаются, но не отвечают
 # (запрос ждёт блокировку, соединение зависло). Дождались конца — строка в db-hang-finished
 if [[ -n "${FAKE_DB_HANGS_FROM:-}" ]]; then
@@ -150,6 +164,7 @@ locked() {
     exit 2
   fi
   printf '%s\n' "$3" >&2
+  [[ "$1" != load ]] || exit 3
   exit 1
 }
 opt() { # значение после флага: opt -d
@@ -185,7 +200,9 @@ pg_dump: detail: Query was: LOCK TABLE public.leads IN ACCESS SHARE MODE'
           echo 'CONTEXT:  COPY leads, line 1: "Иван ivan@example.test"' >&2
           exit 3
         fi
-        printf '%s\n' "${dump#DUMP }" > "$(db ext)" ;;
+        printf '%s\n' "${dump#DUMP }" > "$(db ext)"
+        [[ -z "$FAKE_RESTORED_SITE" ]] || echo "$FAKE_RESTORED_SITE" > "$S/site-id"
+        [[ -z "$FAKE_LOST_COMMIT" ]] || exit 2 ;;
       *" psql "*)
         query="${*: -1}"
         case "$query" in
@@ -221,6 +238,7 @@ pg_dump: detail: Query was: LOCK TABLE public.leads IN ACCESS SHARE MODE'
         dump="$(cat)"
         [[ "${FAKE_RESTORE_FAILS_INTO:-}" != verify-container ]] || exit 1
         printf '%s\n' "${dump#DUMP }" > "$S/container-$name" ;;
+      *'select id from sites'*) echo "$FAKE_RESTORED_SITE" ;;
       *drizzle*) cat "$S/container-$name" ;;
       *) required_query "${*: -1}" .dump || echo 12 ;;
     esac ;;
@@ -257,6 +275,9 @@ pg_dump: detail: Query was: LOCK TABLE public.leads IN ACCESS SHARE MODE'
       to="$(sed -E 's/ALTER DATABASE ([a-z0-9_]+) RENAME TO ([a-z0-9_]+)/\2/' <<<"$query")"
       [[ -f "$(db "$from")" && ! -f "$(db "$to")" ]] || exit 1
       [[ " ${FAKE_RENAME_FAILS_FROM:-} " != *" $from "* ]] || exit 1
+      if [[ "$from" == averra_restore && -n "$FAKE_RESTORED_SITE" ]]; then
+        echo "$FAKE_RESTORED_SITE" > "$S/site-id"
+      fi
       mv "$(db "$from")" "$(db "$to")"
       exit 0
     fi
@@ -266,6 +287,9 @@ pg_dump: detail: Query was: LOCK TABLE public.leads IN ACCESS SHARE MODE'
       *'select id from sites'*) cat "$S/site-id" ;;
       *) required_query "$query" "$([[ "$name" == averra ]] || echo .dump)" || echo 12 ;;
     esac ;;
+  *" run --rm --no-deps -T --entrypoint tar api "*)
+    # В 0.21.0 архив снимался прямым вызовом tar.
+    COPYFILE_DISABLE=1 tar '--exclude=media/.averra-*' -C "$S/data" -cf - media | gzip ;;
   *" run --rm --no-deps -T --entrypoint sh api -c tar "*)
     if [[ -n "${FAKE_BAD_MEDIA:-}" ]]; then echo 'не архив'; exit 0; fi
     # Архив пишется по-настоящему; FAKE_MEDIA_TAR_CODE — с каким кодом после этого кончился tar,
@@ -305,7 +329,9 @@ pg_dump: detail: Query was: LOCK TABLE public.leads IN ACCESS SHARE MODE'
   *"exec -T api node -e"*)
     running="$(cat "$S/running" 2>/dev/null)"
     [[ -n "$running" && "$running" != stopped && " ${FAKE_UNHEALTHY:-} " != *" $running "* ]] ;;
-  *" stop api"*) echo stopped > "$S/running" ;;
+  *" stop api"*)
+    [[ -z "${FAKE_STOP_FAILS_AFTER_START:-}" || ! -f "$S/builds.log" ]] || exit 1
+    echo stopped > "$S/running" ;;
   # Только база: API и остальное не запускаются
   *" up -d postgres") exit 0 ;;
   *" up -d"*)
@@ -315,6 +341,9 @@ pg_dump: detail: Query was: LOCK TABLE public.leads IN ACCESS SHARE MODE'
       : > "$S/up-failed"
       echo 'Error response from daemon: failed to create task for container' >&2
       exit 1
+    fi
+    if [[ -n "$FAKE_UPLOAD_ON_START" && ! -e "$S/builds.log" ]]; then
+      echo accepted > "$S/data/media/site/uploaded.jpg"
     fi
     v="$(version)"
     echo "$v" > "$S/running"
@@ -388,7 +417,9 @@ NEXT
         fi
         [[ -z "${FAKE_RCLONE_FAILS:-}" ]] || exit 1
         # Выгруженное «появляется» в хранилище: его увидит следующий lsf
-        printf "${args##*averra:}/%s\n" db.dump media.tar.gz manifest.json SHA256SUMS >> "$S/remote.list" ;;
+        printf "${args##*averra:}/%s\n" db.dump media.tar.gz manifest.json SHA256SUMS >> "$S/remote.list"
+        host="$(sed -E 's/.*-v (.+):\/backup:ro .*/\1/' <<<"$args")"
+        [[ ! -e "$host/missing-files.txt" ]] || echo "${args##*averra:}/missing-files.txt" >> "$S/remote.list" ;;
       *" copyto /backup/SHA256SUMS "*)
         # Признак конца выгрузки (COMPLETE)
         [[ -z "${FAKE_RCLONE_FAILS:-}" ]] || exit 1
@@ -400,6 +431,8 @@ NEXT
         host="$(sed -E 's/.*-v (.+):\/restore .*/\1/' <<<"$args")"
         [[ -d "$S/remote/$name" ]] || exit 1
         cp -R "$S/remote/$name/." "$host/" ;;
+      *" lsf --dirs-only "*)
+        cut -d/ -f1 "$S/remote.list" 2>/dev/null | sort -u | sed 's|$|/|' ;;
       *" lsf "*)
         [[ -z "${FAKE_LSF_FAILS:-}" ]] || exit 1
         # FAKE_REMOTE — целые копии прежних версий (четыре файла, без COMPLETE), FAKE_REMOTE_PARTIAL —

@@ -408,7 +408,7 @@ describe('ссылки идут за страницей', () => {
     ])
     const linked = await rowOf('kontakty')
     expect(linked.draft).toEqual(linked.published)
-    expect(linked.updatedAt).toEqual(untouched.updatedAt)
+    expect(linked.updatedAt.getTime()).toBeGreaterThan(untouched.updatedAt.getTime())
     const site = await siteRow()
     for (const saved of [site.headerDraft, site.headerPublished]) {
       expect(saved).toMatchObject({
@@ -490,6 +490,7 @@ describe('удаление раздела', () => {
     requested.length = 0
     const preview = await ok(await send('GET', `${pageUrl('o-studii/vakansii')}/removal`))
     expect(preview).toEqual({
+      planVersion: expect.any(String),
       moves: [
         {
           from: 'o-studii/vakansii/plitka',
@@ -499,7 +500,7 @@ describe('удаление раздела', () => {
         },
       ],
     })
-    expect((await send('DELETE', pageUrl('o-studii/vakansii'))).status).toBe(204)
+    expect((await removeSeen('o-studii/vakansii')).status).toBe(204)
     expect(await slugs()).toEqual(['o-studii', 'o-studii/plitka', 'uslugi'])
     expect(await locationOf('/o-studii/vakansii/plitka/')).toBe('/o-studii/plitka/')
     expect(await locationOf('/o-studii/vakansii/')).toBe(404)
@@ -514,7 +515,7 @@ describe('удаление раздела', () => {
     await add('a/a', { title: 'Внутри' })
     await add('a/a/c')
     await add('a/c')
-    expect((await send('DELETE', pageUrl('a'))).status).toBe(204)
+    expect((await removeSeen('a')).status).toBe(204)
     expect(await slugs()).toEqual(['a', 'a/c', 'c'])
     expect((await rowOf('a')).title).toBe('Внутри')
     expect(await locationOf('/a/a/')).toBe('/a/')
@@ -523,26 +524,26 @@ describe('удаление раздела', () => {
   it('адрес наверху занят — 409 с названием страницы, ничего не удалено', async () => {
     await studio()
     await add('vakansii', { title: 'Старые вакансии' })
-    const res = await send('DELETE', pageUrl('o-studii'))
+    const res = await removeSeen('o-studii')
     expect(res.status).toBe(409)
     expect(await messageOf(res)).toContain('«Старые вакансии»')
     expect(await slugs()).toHaveLength(4)
     expect((await send('GET', `${pageUrl('o-studii')}/removal`)).status).toBe(409)
-    expect((await send('DELETE', pageUrl('net'))).status).toBe(404)
+    expect((await send('DELETE', `${pageUrl('net')}?page=${demoSiteId}`)).status).toBe(404)
   })
 
   it('раздел не был на сайте, вложенная была — сайт пересобирается', async () => {
     await add('a', { publish: false })
     await add('a/b')
     requested.length = 0
-    expect((await send('DELETE', pageUrl('a'))).status).toBe(204)
+    expect((await removeSeen('a')).status).toBe(204)
     expect(requested).toEqual([demoSiteId])
   })
 })
 
 /** Удаление, как из админки: страница названа, по адресу — именно она */
-const removeSeen = async (slug: string) =>
-  send('DELETE', `${pageUrl(slug)}?page=${(await rowOf(slug)).id}`)
+const removeSeen = async (slug: string, headers?: Headers) =>
+  send('DELETE', `${pageUrl(slug)}?page=${(await rowOf(slug)).id}`, undefined, headers)
 
 describe('ссылки на прежний адрес держат страницу-документ', () => {
   const zapis = (policyUrl: string) => ({
@@ -602,7 +603,7 @@ describe('ссылки на прежний адрес держат страни�
     expect((await removeSeen('docs/politika')).status).toBe(409)
     await ok(await send('POST', `${pageUrl('politika')}/publish`))
     expect((await removeSeen('docs/politika')).status).toBe(204)
-    expect((await send('DELETE', pageUrl('politika'))).status).toBe(409)
+    expect((await removeSeen('politika')).status).toBe(409)
   })
 
   it('черновик перенесли на прежний адрес и с него: редирект и защита политики на месте', async () => {
@@ -649,20 +650,68 @@ describe('ссылки на прежний адрес держат страни�
 })
 
 describe('старая вкладка', () => {
-  it('вернула в черновик прежнюю ссылку на неопубликованную страницу — ссылка доведёт до неё', async () => {
+  it.each(['move', 'removal'])(
+    '%s требует заново подтвердить состав адресов и публикацию',
+    async (action) => {
+      await add('team')
+      await add('team/ivan', { publish: false })
+      const { id } = await rowOf('team')
+      const preview = async () => {
+        const path = action === 'move' ? 'move?segment=experts' : 'removal'
+        const { planVersion } = await ok<{ planVersion: string }>(
+          await send('GET', `${pageUrl('team')}/${path}`),
+        )
+        return planVersion
+      }
+      const apply = (planVersion: string) =>
+        action === 'move'
+          ? send('POST', `${pageUrl('team')}/move`, {
+              segment: 'experts',
+              parent: null,
+              page: id,
+              planVersion,
+            })
+          : send('DELETE', `${pageUrl('team')}?page=${id}&planVersion=${planVersion}`)
+      const first = await preview()
+      await add('team/petr')
+      expect((await apply(first)).status).toBe(409)
+      const second = await preview()
+      await ok(await send('POST', `${pageUrl('team/ivan')}/publish`))
+      expect((await apply(second)).status).toBe(409)
+      const third = await preview()
+      await ok(await move('team/petr', { parent: 'team', segment: 'anna' }))
+      expect((await apply(third)).status).toBe(409)
+      expect(await slugs()).toEqual(['team', 'team/anna', 'team/ivan'])
+      expect((await apply(await preview())).status).toBe(action === 'move' ? 200 : 204)
+    },
+  )
+
+  it('перенос меняет версию ссылки на окно, даже если прежний адрес заняли снова', async () => {
     await add('uslugi')
     await add('ceny', { title: 'Цены', publish: false })
-    await add('glavnaya', { blocks: [cta('/ceny/')], publish: false })
+    const block = cta('/ceny/')
+    const blocks = [
+      { ...block, props: { ...block.props, button: { ...button('/ceny/'), window: true } } },
+    ]
+    await add('glavnaya', { blocks, publish: false })
     const { updatedAt } = await rowOf('glavnaya')
     await ok(await move('ceny', { parent: 'uslugi', segment: 'ceny' }))
-    await ok(
-      await send('PUT', pageUrl('glavnaya'), {
-        title: 'Правка',
-        content: { blocks: [cta('/ceny/')] },
-        updatedAt: updatedAt.toISOString(),
-      }),
-    )
-    await ok(await send('POST', `${pageUrl('glavnaya')}/publish`))
+    await add('ceny', { title: 'Архив' })
+    const stale = await send('PUT', pageUrl('glavnaya'), {
+      title: 'Правка',
+      content: { blocks },
+      updatedAt: updatedAt.toISOString(),
+    })
+    expect(stale.status).toBe(409)
+    expect((await rowOf('glavnaya')).draft.blocks).toMatchObject([
+      { props: { button: { href: '/uslugi/ceny/', window: true } } },
+    ])
+  })
+
+  it('прежняя ссылка на неопубликованную страницу доведёт до неё после публикации', async () => {
+    await add('uslugi')
+    await add('ceny', { title: 'Цены', publish: false })
+    await ok(await move('ceny', { parent: 'uslugi', segment: 'ceny' }))
     await ok(await send('POST', `${pageUrl('uslugi/ceny')}/publish`))
     expect(await locationOf('/ceny/')).toBe('/uslugi/ceny/')
 
@@ -717,6 +766,50 @@ describe('старая вкладка', () => {
     expect(other.status).toBe(409)
   })
 
+  it('удаление без id сохраняет новую страницу на месте удалённой', async () => {
+    await add('sale')
+    expect((await removeSeen('sale')).status).toBe(204)
+    await add('sale', { title: 'Заявки' })
+    const created = await rowOf('sale')
+    expect((await send('DELETE', pageUrl('sale'))).status).toBe(409)
+    expect(await rowOf('sale')).toEqual(created)
+  })
+
+  it('удаление без id сохраняет обе поднятые страницы и их историю', async () => {
+    for (const slug of ['a', 'a/a', 'a/a/a']) await add(slug)
+    const first = await rowOf('a/a')
+    const second = await rowOf('a/a/a')
+    expect((await removeSeen('a')).status).toBe(204)
+    const res = await send('DELETE', pageUrl('a'))
+    expect(res.status).toBe(409)
+    expect(await messageOf(res)).toMatch(/обновите страницу админки/i)
+    for (const [slug, id] of [
+      ['a', first.id],
+      ['a/a', second.id],
+    ] as const) {
+      expect((await rowOf(slug)).id).toBe(id)
+      expect(
+        await db.select().from(pageRevisions).where(eq(pageRevisions.pageId, id)),
+      ).toHaveLength(1)
+    }
+  })
+
+  it('перенос раздела сохраняет редирект с адреса вложенного черновика внутри петли', async () => {
+    await add('a')
+    await add('a/d', { publish: false })
+    await ok(
+      await send('PATCH', `${base}/settings`, {
+        redirects: [
+          { from: '/b/d', to: '/a/' },
+          { from: '/b', to: '/b/d/' },
+        ],
+      }),
+    )
+    await ok(await move('a', { parent: null, segment: 'b' }))
+    expect((await siteRow()).settings).toMatchObject({ redirects: [{ from: '/b/d', to: '/b/' }] })
+    expect(await locationOf('/b/d/')).toBe('/b/')
+  })
+
   it('на адрес удалённого раздела поднялась вложенная: второе подтверждение её не удаляет', async () => {
     await add('a', { title: 'Раздел', publish: false })
     await add('a/a', { title: 'Статья', publish: false })
@@ -747,7 +840,7 @@ describe('права', () => {
       delete: true,
     })
     const headers = { authorization: `Bearer ${token}` }
-    const res = await send('DELETE', pageUrl('sek'), undefined, headers)
+    const res = await removeSeen('sek', headers)
     expect(res.status).toBe(403)
     const message = await messageOf(res)
     expect(message).toContain('Внутри есть страницы')
@@ -755,10 +848,10 @@ describe('права', () => {
     expect(await slugs()).toEqual(['odna', 'sek', 'sek/live'])
     expect(requested).toEqual([])
     // Страницу без вложенных — можно, а с правом публикации — и раздел
-    expect((await send('DELETE', pageUrl('odna'), undefined, headers)).status).toBe(204)
+    expect((await removeSeen('odna', headers)).status).toBe(204)
     const full = await api.createToken(demoSiteId, 'всё', { publish: true, delete: true })
     const allowed = { authorization: `Bearer ${full.token}` }
-    expect((await send('DELETE', pageUrl('sek'), undefined, allowed)).status).toBe(204)
+    expect((await removeSeen('sek', allowed)).status).toBe(204)
     expect(await slugs()).toEqual(['live'])
   })
 
@@ -890,11 +983,40 @@ describe('заявка со старой вкладки, когда прежни
       { pageId: first.id, pageSlug: 'arhiv/zapis', consentText: 'Согласие первой' },
     ])
     await db.delete(leads).where(eq(leads.siteId, demoSiteId))
-    // Копия — своей странице; неизвестная версия — тоже той, что сейчас по адресу
-    for (const seenAt of [copy.publishedAt, new Date(0)]) {
-      expect((await submit(seenAt)).status).toBe(303)
-    }
-    expect((await saved()).map((lead) => lead.pageId)).toEqual([copy.id, copy.id])
+    expect((await submit(copy.publishedAt)).status).toBe(303)
+    expect((await submit(new Date(0))).status).toBe(200)
+    expect((await saved()).map((lead) => lead.pageId)).toEqual(
+      expect.arrayContaining([copy.id, null]),
+    )
+  })
+
+  it('подвал на прежнем адресе возвращает к исходной странице и сохраняет заявку у неё', async () => {
+    await add('privacy')
+    await db
+      .update(sites)
+      .set({
+        footerPublished: { layout: 'big' },
+        settings: { cookies: { policyPage: 'privacy' } },
+      })
+      .where(eq(sites.id, demoSiteId))
+    await add('zapis')
+    const first = await rowOf('zapis')
+    await add('arhiv')
+    await add('dizain')
+    await ok(await move('zapis', { parent: 'arhiv', segment: 'zapis' }))
+    await ok(await move('dizain', { parent: null, segment: 'zapis' }))
+    const res = await app.request(`/api/forms/${demoSiteId}/zapis/~footer?p=${first.id}`, {
+      method: 'POST',
+      headers: { origin: 'https://example.ru', accept: 'text/html' },
+      body: new URLSearchParams({ phone: '+7 900 123-45-67', consent: 'yes' }),
+    })
+    expect(res.status).toBe(303)
+    expect(res.headers.get('location')).toBe(
+      'https://example.ru/arhiv/zapis?sent=~footer#~footer-sent',
+    )
+    expect(await saved()).toMatchObject([
+      { pageId: first.id, pageSlug: 'arhiv/zapis', source: 'footer' },
+    ])
   })
 
   it('документ политики перенесли: заявка записывает адрес, который видел посетитель', async () => {

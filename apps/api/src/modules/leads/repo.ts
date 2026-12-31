@@ -1,6 +1,5 @@
 import type { LeadAttribution, LeadSettings, LeadSource, LeadStatus } from '@averra/schema'
 import { and, count, desc, eq, gt, sql } from 'drizzle-orm'
-import type { Db } from '../../db/client'
 import { leads, pages, records, recordTypes, type StoredLeadField, sites } from '../../db/schema'
 import type { DbOrTx } from '../../mail/outbox'
 import { settingsDiffer } from '../../settings-version'
@@ -29,7 +28,7 @@ export type ExportCursor = { at: string; id: string }
 
 export type NewLead = {
   siteId: string
-  /** Страница с формой. null — форма на странице записи: тогда заполнен recordId */
+  /** null — страница записи или исходную страницу формы уже не установить */
   pageId: string | null
   recordId: string | null
   pageSlug: string
@@ -65,6 +64,7 @@ const recordTitle = sql<
 
 const leadColumns = {
   id: leads.id,
+  pageId: leads.pageId,
   pageSlug: currentSlug,
   recordId: leads.recordId,
   recordTitle,
@@ -82,7 +82,7 @@ const leadColumns = {
   createdAt: leads.createdAt,
 }
 
-export function leadsRepo(db: Db) {
+export function leadsRepo(db: DbOrTx) {
   const leadIs = (siteId: string, id: string) => and(eq(leads.siteId, siteId), eq(leads.id, id))
 
   return {
@@ -185,6 +185,7 @@ export function leadsRepo(db: Db) {
       return db
         .select({
           id: leads.id,
+          pageId: leads.pageId,
           pageSlug: currentSlug,
           recordTitle,
           source: leads.source,

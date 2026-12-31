@@ -1,8 +1,9 @@
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { RELEASE_MEDIA_FILE } from '@averra/schema'
+import { ExistingPageSlug, type OgCard, RELEASE_MEDIA_FILE, ThemeColor, Uuid } from '@averra/schema'
 import { z } from 'zod'
 import { errorLine } from '../log-error'
+import { ICON_FILES, type IconFile } from '../media/favicon'
 import type { MediaStorage } from '../media/storage'
 import { BuildFailure, type SiteBuild } from './queue'
 import { copyReferencedMedia, pruneUnusedAssets } from './release-files'
@@ -16,15 +17,69 @@ export type StaticSiteBuilderOptions = {
   keepReleases: number
   storage: MediaStorage
   render: Render
+  images?: {
+    card: (card: OgCard) => Promise<Uint8Array>
+    icon: (key: {
+      siteId: string
+      mediaId: string
+      background: string
+      file: IconFile
+    }) => Promise<Uint8Array>
+  }
   log?: (message: string) => void
   now?: () => Date
 }
 
+// Путь и цвета для SVG проверяем и на границе процесса сборщика.
+const ReleaseMedia = z.object({
+  ids: z.array(Uuid()),
+  icon: z.object({ mediaId: Uuid(), background: ThemeColor }).nullable(),
+  cards: z.array(
+    z.object({
+      slug: ExistingPageSlug,
+      card: z.object({
+        title: z.string(),
+        siteName: z.string(),
+        domain: z.string(),
+        colors: z.object({
+          background: ThemeColor,
+          text: ThemeColor,
+          muted: ThemeColor,
+          accent: ThemeColor,
+        }),
+      }),
+    }),
+  ),
+})
+
 /** Картинки снимка, из которого собраны страницы (RELEASE_MEDIA_FILE). Из релиза файл убирается */
-async function takeMediaIds(outDir: string) {
+async function prepareReleaseImages(
+  outDir: string,
+  siteId: string,
+  images: StaticSiteBuilderOptions['images'],
+  signal: AbortSignal,
+) {
   const path = join(outDir, RELEASE_MEDIA_FILE)
-  const ids = z.array(z.string()).parse(JSON.parse(await readFile(path, 'utf8')))
+  const stored: unknown = JSON.parse(await readFile(path, 'utf8'))
   await rm(path)
+  // Рендерер прежней версии уже положил готовые файлы в папку.
+  if (Array.isArray(stored)) return new Set(z.array(z.string()).parse(stored))
+  const { ids, icon, cards } = ReleaseMedia.parse(stored)
+  if (!images && (icon || cards.length)) throw new Error('Не подключена отрисовка картинок релиза')
+  if (images && icon) {
+    for (const file of ICON_FILES) {
+      signal.throwIfAborted()
+      await writeFile(join(outDir, file), await images.icon({ siteId, file, ...icon }))
+    }
+  }
+  if (images) {
+    for (const { slug, card } of cards) {
+      signal.throwIfAborted()
+      const target = join(outDir, 'og', `${slug}.png`)
+      await mkdir(dirname(target), { recursive: true })
+      await writeFile(target, await images.card(card))
+    }
+  }
   return new Set(ids)
 }
 
@@ -39,6 +94,7 @@ export function staticSiteBuilder({
   publishDir,
   keepReleases,
   storage,
+  images,
   render,
   log = () => {},
   now = () => new Date(),
@@ -58,14 +114,18 @@ export function staticSiteBuilder({
         outDir: tmpDir,
         siteId,
         storage,
-        mediaIds: await takeMediaIds(tmpDir),
+        mediaIds: await prepareReleaseImages(tmpDir, siteId, images, signal),
         previousDir: previous ? releases.pathOf(previous) : undefined,
       })
       await pruneUnusedAssets(tmpDir)
       const marker = join(tmpDir, RELEASE_MARKER)
       await mkdir(dirname(marker), { recursive: true })
       await writeFile(marker, `${RELEASE_FORMAT}\n`)
-      await releases.publish(tmpDir, name)
+      await releases.publish(
+        tmpDir,
+        name,
+        buildId ? { buildId, warnings, peakRssBytes } : undefined,
+      )
     } catch (error) {
       await releases.discard(tmpDir)
       // Сборка прошла, а упал шаг после неё (картинки, подмена): память сборки всё равно в журнал

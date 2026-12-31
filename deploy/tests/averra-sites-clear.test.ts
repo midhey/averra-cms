@@ -1,4 +1,4 @@
-import { existsSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { type Fakes, server } from './averra-server'
@@ -112,3 +112,53 @@ describe('собранные сайты после отката восстано
     expect(srv.stale()).toBe(false)
   })
 })
+
+it('обрыв автоотката после возврата медиатеки — повтор очищает сборку', () => {
+  const srv = restorable(false)
+  const run = srv.run(['restore', srv.name, '--yes'], {
+    unhealthy: ['0.6.0'],
+    killSelfAfterOn: 'bring_back',
+  })
+  expect(run.status).not.toBe(0)
+  expect(srv.migrations()).toBe('17')
+  writeFileSync(join(srv.fake, 'data/sites/built.html'), 'сайт из бэкапа')
+  const again = srv.run(['restore', '--rollback'])
+  expect(again.status, again.output).toBe(0)
+  expect(srv.built()).toBe(false)
+})
+
+it('restore-dump без отметки пересборки оставляет базу прежней и возвращает API', () => {
+  const srv = restorable(true)
+  mkdirSync(join(srv.dir, '.sites-stale'))
+  const dump = join(srv.dir, 'backups', srv.name, 'db.dump').replaceAll('\\', '/')
+  const run = srv.run(['restore-dump', dump, '--yes'])
+  expect(run.status, run.output).toBe(1)
+  expect(srv.migrations('ext')).toBe('17')
+  expect(srv.running()).toBe('0.6.0')
+  expect(srv.calls().join('\n')).not.toContain('--single-transaction')
+  expect(srv.state('restore-last.json')).toMatchObject({
+    result: 'failed',
+    dbRestored: false,
+    error: expect.stringContaining('база не тронута'),
+  })
+})
+
+it.each([true, false])(
+  'отметка пересборки не записывается и при возврате, внешняя база %s',
+  (external) => {
+    const srv = restorable(external)
+    mkdirSync(join(srv.dir, '.sites-stale'))
+    const run = srv.run(['restore', srv.name, '--yes'])
+    expect(run.status, run.output).toBe(1)
+    expect(srv.state('restore-last.json')).toMatchObject({
+      result: 'failed',
+      dbRestored: true,
+      error: expect.stringContaining('прежнюю базу вернуть не вышло'),
+    })
+    expect(run.stderr).toContain(
+      external ? 'averra.sh restore-dump' : 'averra.sh restore --rollback',
+    )
+    expect(srv.migrations(srv.db)).toBe('15')
+    expect(srv.built()).toBe(true)
+  },
+)

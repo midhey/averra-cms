@@ -41,15 +41,18 @@ test('поиск по имени и использование в медиате
     return id
   }
 
+  let pageId: string | undefined
   try {
     const freeName = `${prefix}-свободный.png`
     const usedName = `${prefix}-занятый.png`
     await upload(freeName, 'white')
     const usedId = await upload(usedName, 'black')
-    expect(
-      (await site.pages.$post({ param: { siteId }, json: { slug, title: 'Черновик с фото' } }))
-        .status,
-    ).toBe(201)
+    const created = await site.pages.$post({
+      param: { siteId },
+      json: { slug, title: 'Черновик с фото' },
+    })
+    if (created.status !== 201) throw new Error(`Создание страницы: ${created.status}`)
+    pageId = (await created.json()).id
     const saved = await site.pages[':slug'].$put({
       param,
       json: {
@@ -98,7 +101,7 @@ test('поиск по имени и использование в медиате
     await expect(media.item(usedName)).toBeVisible()
     await expect(media.item(freeName)).toBeVisible()
   } finally {
-    await site.pages[':slug'].$delete({ param })
+    if (pageId) await site.pages[':slug'].$delete({ param, query: { page: pageId } })
     for (const mediaId of uploaded)
       await site.media[':mediaId'].$delete({ param: { siteId, mediaId } })
   }

@@ -18,6 +18,8 @@ type PageRemoveDialogProps = {
   recordType?: { title: string; records: number } | undefined
   /** Что скажет API: какие адреса сменятся вместе с записями или почему нельзя. Нет — ещё не ответил */
   checked?: { moves: readonly RemovalMove[] } | { problem: string } | undefined
+  warning?: string | undefined
+  pending?: boolean
   onClose: () => void
   onRemove: () => void
 }
@@ -31,6 +33,8 @@ export function PageRemoveDialog({
   pages,
   recordType,
   checked,
+  warning,
+  pending = false,
   onClose,
   onRemove,
 }: PageRemoveDialogProps) {
@@ -57,6 +61,7 @@ export function PageRemoveDialog({
     <Dialog
       open
       onClose={onClose}
+      escapeCloses={!pending}
       title={`Удалить страницу «${page.title}»${twin ? ` (${pagePath(page.slug)})` : ''}?`}
       size="form"
       role="alertdialog"
@@ -68,6 +73,11 @@ export function PageRemoveDialog({
           </InlineAlert>
         ) : (
           <>
+            {warning && (
+              <InlineAlert tone="warning" live>
+                {warning}
+              </InlineAlert>
+            )}
             {only && (
               <p>
                 {nestedFate(page.slug, moves, pages)}
@@ -87,11 +97,15 @@ export function PageRemoveDialog({
         <>
           {/* Пока API не ответил, о записях раздела окно не знает: удалять по неполному вопросу нельзя */}
           {!problem && (
-            <Button onClick={checked && onRemove} aria-disabled={!checked || undefined}>
+            <Button
+              loading={pending}
+              onClick={checked && onRemove}
+              aria-disabled={!checked || undefined}
+            >
               Удалить страницу
             </Button>
           )}
-          <Button ref={keepRef} onClick={onClose}>
+          <Button aria-disabled={pending || undefined} ref={keepRef} onClick={onClose}>
             Оставить
           </Button>
         </>

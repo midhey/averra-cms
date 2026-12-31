@@ -225,3 +225,34 @@ describe('возврат медиатеки после неудачи, когд�
     expect(srv.media()).toContain('.averra-before-restore/site/after-backup.jpg')
   })
 })
+
+describe('сохранность загрузок при возврате', () => {
+  it.each([true, false])('после обрыва API запускали вручную, внешняя база %s', (external) => {
+    const { srv, back } = interrupted(external)
+    writeFileSync(join(srv.fake, 'running'), '0.6.0\n')
+    srv.putMedia('site/accepted.jpg', 'после обрыва')
+    expect(back().status).toBe(0)
+    expect(Object.values(srv.mediaContent())).toContain('после обрыва')
+  })
+
+  it.each([
+    ['сигнал', false, { signalSelfOn: 'exec -T api node -e' }],
+    ['автооткат', false, { unhealthy: ['0.6.0'] }],
+    ['автооткат внешней базы', true, { unhealthy: ['0.6.0'] }],
+  ])('%s после запуска API сохраняет принятую картинку', (_title, external, fakes) => {
+    const { srv } = interrupted(external, { uploadOnStart: true, ...fakes })
+    expect(srv.migrations(external ? 'ext' : 'averra')).toBe('17')
+    expect(Object.values(srv.mediaContent())).toContain('accepted\n')
+  })
+
+  it.each([true, false])(
+    'без записи перед запуском сборка из бэкапа не начинается, внешняя база %s',
+    (external) => {
+      const { srv } = interrupted(external, {
+        writeFailsFrom: 'find /data/sites',
+        writeFailsOn: 'mktemp .*/\\.state\\.',
+      })
+      expect(srv.builds().join(' ')).not.toContain('gone/deleted.jpg')
+    },
+  )
+})

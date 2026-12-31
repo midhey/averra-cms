@@ -117,10 +117,16 @@ export function replyMailto(email: string, siteName: string) {
  * (страницу могли и удалить), иначе адрес
  */
 export const leadSource = (
-  lead: { pageSlug: string; recordTitle: string | null; formTitle: string; source: LeadSource },
+  lead: {
+    pageId?: string | null
+    pageSlug: string
+    recordTitle: string | null
+    formTitle: string
+    source: LeadSource
+  },
   pageTitle?: string,
 ) =>
-  `${lead.recordTitle ?? pageTitle ?? pagePath(lead.pageSlug)} · ${lead.source === 'footer' ? 'подвал, ' : ''}форма «${lead.formTitle}»`
+  `${lead.recordTitle ?? (lead.pageId === null ? undefined : pageTitle) ?? pagePath(lead.pageSlug)} · ${lead.source === 'footer' ? 'подвал, ' : ''}форма «${lead.formTitle}»`
 
 /** Адреса уведомлений из поля формы: через запятую, точку с запятой, пробел или с новой строки */
 export const parseRecipients = (text: string) =>

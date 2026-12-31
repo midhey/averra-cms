@@ -6,6 +6,7 @@ import {
   type LearnCabinetAchievement,
   type LearnCabinetTheme,
   learnPassScore,
+  mergeLearnLesson,
   passedLearnLevels,
 } from '@averra/schema'
 import type { CatalogCourse, CourseOutline, PublishedLesson } from './api'
@@ -378,8 +379,11 @@ export function completeLesson(
 ) {
   const course = courseProgress(state, outline.slug)
   const previous = lessonAttempt(course.lessons, lesson.id)
-  const score = Math.max(attempt.score, previous?.score ?? 0)
-  const lessons = { ...course.lessons, [lesson.id]: { score, completedAt: today } }
+  const result = mergeLearnLesson(previous, {
+    score: attempt.score,
+    completedAt: today,
+  })
+  const lessons = { ...course.lessons, [lesson.id]: result }
   const updated = withCertificates(outline, { ...course, lessons })
 
   const vocab = { ...state.vocab }

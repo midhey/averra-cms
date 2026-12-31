@@ -12,6 +12,7 @@ import {
   MAIN_PAGE_SLUG,
   type MailAddress,
   normalizeRedirectPath,
+  sentAnchor,
   Uuid,
   visibleBlocks,
 } from '@averra/schema'
@@ -65,10 +66,11 @@ export type PublishedForm = {
    * Откуда форма: страница или, для страницы записи, её шаблон. slug — адрес, который видел
    * посетитель (нынешний), version — номер версии страницы или шаблона, под которой он согласился
    */
-  page: { id: string; slug: string; version: number | null }
+  page: { id: string | null; slug: string; version: number | null }
   /** Форма стоит на странице записи: заявка ложится к записи, а не к шаблону */
   recordId: string | null
   blockId: string
+  anchor: string
   /** Блок «Форма» на странице или форма «Перезвоните мне» в подвале */
   source: LeadSource
   props: Pick<FormProps, 'title' | 'fields' | 'successText' | 'consentText' | 'policyUrl'>
@@ -96,6 +98,7 @@ type FormPlace = {
   /** Адрес строки в таблице страниц: у записи это её шаблон */
   source: string
   recordId: string | null
+  pageId?: string
 }
 const pagePlace = (slug: string): FormPlace => ({ slug, source: slug, recordId: null })
 
@@ -103,10 +106,10 @@ const pagePlace = (slug: string): FormPlace => ({ slug, source: slug, recordId: 
  * Опубликованная страница с формой. Шаблон подходит только записи: по своему адресу он на сайте не
  * открывается, и заявок с него не бывает
  */
-const formSource = (siteId: string, { source, recordId }: FormPlace) =>
+const formSource = (siteId: string, { source, recordId, pageId }: FormPlace) =>
   and(
     eq(pages.siteId, siteId),
-    eq(pages.slug, source),
+    pageId ? eq(pages.id, pageId) : eq(pages.slug, source),
     isNotNull(pages.published),
     recordId === null ? ordinaryPage : undefined,
   )
@@ -168,7 +171,7 @@ async function seenPageSlug(
  * формы (?v=). Вкладку могли открыть до новой публикации, и в заявку должны лечь поля, которые
  * человек заполнил, а также текст согласия и ссылка на политику, под которыми он поставил флажок:
  * по нынешним полям ответ в переименованное или убранное поле молча пропал бы. undefined — такой
- * версии нет (адрес подделан, страницу пересоздали) или в ней нет этой формы: тогда — нынешняя
+ * версии нет или в ней нет этой формы
  */
 async function seenForm(db: Db, pageId: string, blockId: string, seenAt: string | undefined) {
   const at = seenDate(seenAt)
@@ -185,8 +188,7 @@ async function seenForm(db: Db, pageId: string, blockId: string, seenAt: string 
   if (!revision || !block) return undefined
   const props = form.props.safeParse(block.props)
   if (!props.success) return undefined
-  const { fields, consentText, policyUrl } = props.data
-  return { version: revision.version, props: { fields, consentText, policyUrl } }
+  return { version: revision.version, props: props.data }
 }
 
 /**
@@ -206,6 +208,7 @@ export async function findPublishedForm(
   log?: (message: string) => void,
   seenAt?: string,
   seenRecord?: string,
+  seenPage?: string,
 ): Promise<PublishedForm | undefined> {
   const at = (place: FormPlace) => formAt(db, siteId, place, blockId, log, seenAt)
   const recordId = Uuid().safeParse(seenRecord).data
@@ -213,6 +216,21 @@ export async function findPublishedForm(
     const record = await recordById(db, siteId, recordId)
     if (!record?.live) return undefined
     return at({ slug: record.slug, source: record.templateSlug, recordId })
+  }
+  if (seenPage !== undefined) {
+    const pageId = Uuid().safeParse(seenPage).data
+    if (!pageId) return undefined
+    const original = await at({ ...pagePlace(slug), pageId })
+    if (original) return original
+    // Скрытую или снятую форму нельзя принимать через страницу, занявшую адрес.
+    const [existing] = await db
+      .select({ id: pages.id })
+      .from(pages)
+      .where(and(eq(pages.siteId, siteId), eq(pages.id, pageId)))
+    if (existing) return undefined
+    // После пересоздания адреса принимаем только по действующей форме, без её согласия.
+    const replacement = await at(pagePlace(slug))
+    return replacement && unknownForm(replacement)
   }
   const seen = await seenPageSlug(db, siteId, slug, blockId, seenAt)
   if (seen && !seen.template) return at(pagePlace(seen.slug))
@@ -266,6 +284,22 @@ async function redirectTarget(db: Db, siteId: string, slug: string) {
   return moved === undefined ? undefined : pagePath(moved)
 }
 
+// Без исходной публикации нельзя приписать человеку ни текст согласия, ни поля другой
+// формы. Подписи заменяем ключами из самой отправки после чтения тела запроса.
+function unknownForm(form: PublishedForm): PublishedForm {
+  return {
+    ...form,
+    page: { id: null, slug: form.page.slug, version: null },
+    props: {
+      fields: [],
+      title: 'Неизвестная версия формы',
+      consentText: 'Флажок отмечен, текст согласия неизвестен',
+      policyUrl: '',
+      successText: 'Спасибо! Заявка принята.',
+    },
+  }
+}
+
 async function formAt(
   db: Db,
   siteId: string,
@@ -281,6 +315,7 @@ async function formAt(
       siteName: sites.name,
       confirmation: sites.leadConfirmation,
       pageId: pages.id,
+      pageSlug: pages.slug,
       published: pages.published,
       publishedAt: pages.publishedAt,
     })
@@ -289,11 +324,8 @@ async function formAt(
     .where(formSource(siteId, place))
   // Скрытый блок публикация оставляет в pages.published (его видно в истории), но на сайте его
   // нет — и заявок он не принимает, как удалённый: форму часто прячут, чтобы остановить спам
-  const block =
-    row?.published &&
-    visibleBlocks(row.published.blocks).find(
-      (candidate) => candidate.id === blockId && candidate.type === 'form',
-    )
+  const blocks = row?.published ? visibleBlocks(row.published.blocks) : []
+  const block = blocks.find((candidate) => candidate.id === blockId && candidate.type === 'form')
   if (!row || !block) return undefined
   const props = form.props.safeParse(block.props)
   if (!props.success) {
@@ -309,8 +341,8 @@ async function formAt(
   // Нынешнюю публикацию посетитель видел такой, какая она сейчас в pages.published: перенос страницы
   // правит в ней ссылки на месте, а версия в истории остаётся с прежними. Возьми согласие из
   // истории — и после переноса документа каждая заявка записала бы прежний адрес политики
-  const current = seenDate(seenAt)?.getTime() === row.publishedAt?.getTime()
-  return {
+  const current = row.publishedAt && seenDate(seenAt)?.getTime() === row.publishedAt.getTime()
+  const published: PublishedForm = {
     site: {
       id: siteId,
       name: row.siteName,
@@ -318,14 +350,19 @@ async function formAt(
     },
     page: {
       id: row.pageId,
-      slug,
+      slug: recordId ? slug : row.pageSlug,
       version: seen ? seen.version : await publishedVersion(db, row.pageId),
     },
     recordId,
     blockId,
     source: 'block',
-    props: { ...props.data, ...(current ? undefined : seen?.props) },
+    anchor: sentAnchor(
+      blockId,
+      blocks.map((block) => block.id),
+    ),
+    props: current || !seen ? props.data : seen.props,
   }
+  return seenAt !== undefined && !current && !seen ? unknownForm(published) : published
 }
 
 /**
@@ -344,6 +381,7 @@ async function findFooterForm(
       siteName: sites.name,
       confirmation: sites.leadConfirmation,
       footerPublished: sites.footerPublished,
+      pageSlug: pages.slug,
       pageId: pages.id,
       published: pages.published,
     })
@@ -356,10 +394,15 @@ async function findFooterForm(
   if (!policy?.published) return undefined
   return {
     site: { id: siteId, name: row.siteName, confirmation: row.confirmation },
-    page: { id: row.pageId, slug, version: await publishedVersion(db, row.pageId) },
+    page: {
+      id: row.pageId,
+      slug: recordId ? slug : row.pageSlug,
+      version: await publishedVersion(db, row.pageId),
+    },
     recordId,
     blockId: FOOTER_FORM_ID,
     source: 'footer',
+    anchor: sentAnchor(FOOTER_FORM_ID),
     props: {
       title: footer.callback.title,
       fields: [...footerFormFields],

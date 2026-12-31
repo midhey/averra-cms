@@ -25,7 +25,13 @@ const preventSubmit = (event: FormEvent<HTMLFormElement>) => event.preventDefaul
  * После приёма API отвечает 303 на эту страницу с якорем #<id>-sent: CSS по :target
  * показывает текст успеха и прячет форму
  */
-export function Form({ id, data, headingLevel, formAction }: BlockComponentProps<'form'>) {
+export function Form({
+  id,
+  data,
+  headingLevel,
+  formAction,
+  pageIds,
+}: BlockComponentProps<'form'> & { pageIds: readonly string[] }) {
   const Heading = headingLevel === 1 ? 'h1' : 'h2'
   const action = formAction?.(id)
   const fieldId = (name: string) => `${id}-${name}`
@@ -36,7 +42,7 @@ export function Form({ id, data, headingLevel, formAction }: BlockComponentProps
       <div className={styles.box} data-form-box="">
         <Heading className={styles.title}>{data.title}</Heading>
         {data.text && <p className={styles.text}>{data.text}</p>}
-        <p id={sentAnchor(id)} className={styles.sent} role="status" tabIndex={-1}>
+        <p id={sentAnchor(id, pageIds)} className={styles.sent} role="status" tabIndex={-1}>
           {data.successText}
         </p>
         <form

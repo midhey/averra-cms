@@ -48,10 +48,15 @@ async function sync() {
               studentStore.replace(studentId, entry.key, entry.batch, parts)
               continue
             }
-            if (error.status === 400 && entry.batch.imported === 'file') {
-              studentStore.resendAsAddition(studentId, entry.key, entry.batch)
-              continue
-            }
+            // Прежний сервер не понимает максимум по файлу. Прибавка с каждого устройства
+            // удвоила бы опыт, поэтому оставляем снимок в очереди до обновления сервера.
+            if (
+              error.status === 400 &&
+              entry.batch.imported === 'file' &&
+              error.singleValidationIssue &&
+              error.field === 'batch.imported'
+            )
+              throw error
             if (permanentStatuses.has(error.status)) {
               // Повтор не поможет, а пакет в голове очереди держал бы весь остальной прогресс
               studentStore.reject(studentId, entry.key, entry.batch)
@@ -61,13 +66,19 @@ async function sync() {
               const failure = serverFailures.get(entry.batch.id) ?? { count: 0, accepted }
               failure.count += 1
               serverFailures.set(entry.batch.id, failure)
-              if (failure.count >= failuresBeforeReject && accepted > failure.accepted) {
-                serverFailures.delete(entry.batch.id)
-                studentStore.reject(studentId, entry.key, entry.batch)
-                continue
+              if (failure.count < failuresBeforeReject) {
+                studentStore.defer(studentId, entry.key, entry.batch)
+                throw error
               }
-              // Следующая попытка начнёт с другого пакета: сбойный не держит очередь
-              studentStore.defer(studentId, entry.key, entry.batch)
+              if (accepted === failure.accepted) {
+                if (studentStore.defer(studentId, entry.key, entry.batch) !== false) throw error
+                // Снимок и прибавку нельзя поменять местами. Пустой пакет проверяет тот же
+                // путь записи без изменения прогресса. При общем сбое очередь остаётся целой.
+                await learnAccount.sync(studentId, { id: crypto.randomUUID() })
+              }
+              serverFailures.delete(entry.batch.id)
+              studentStore.reject(studentId, entry.key, entry.batch)
+              continue
             }
             throw error
           }

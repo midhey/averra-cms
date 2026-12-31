@@ -34,7 +34,7 @@ type Notice = { kind: 'done' | 'error'; text: string }
  * На большом экране таблица очереди помещается в колонку. В остальных случаях письма идут
  * карточками друг под другом: ошибка и «Повторить» видны сразу, без прокрутки таблицы
  */
-const OUTBOX_AS_CARDS = '(width < 80rem)'
+const OUTBOX_AS_CARDS = 'not all and (min-width: 80rem)'
 
 /**
  * Почта админки — только владельцу: включена ли и через что, настройки SMTP (их можно задать
@@ -296,12 +296,14 @@ export function Outbox({
           ))}
         </ul>
       )}
-      {notice?.kind === 'done' && (
+      {outbox.data && notice?.kind === 'done' && (
         <InlineAlert tone="success" live>
           {notice.text}
         </InlineAlert>
       )}
-      {notice?.kind === 'error' && <InlineAlert tone="danger">{notice.text}</InlineAlert>}
+      {outbox.data && notice?.kind === 'error' && (
+        <InlineAlert tone="danger">{notice.text}</InlineAlert>
+      )}
     </Section>
   )
 }

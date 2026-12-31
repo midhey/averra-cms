@@ -174,7 +174,7 @@ describe('права токена в API', () => {
       body: JSON.stringify({ slug, title: 'Черновик' }),
     })
     expect(created.status).toBe(201)
-    const { updatedAt } = (await created.json()) as { updatedAt: string }
+    const { updatedAt, id: pageId } = (await created.json()) as { updatedAt: string; id: string }
     // Без версии черновика токен страницу не перезаписывает
     const blind = await app.request(page(slug), {
       method: 'PUT',
@@ -191,7 +191,7 @@ describe('права токена в API', () => {
     expect(saved.status).toBe(200)
 
     const publish = () => app.request(`${page(slug)}/publish`, { method: 'POST', headers })
-    const remove = () => app.request(page(slug), { method: 'DELETE', headers })
+    const remove = () => app.request(`${page(slug)}?page=${pageId}`, { method: 'DELETE', headers })
     const denied = await publish()
     expect(denied.status).toBe(403)
     expect(await denied.json()).toMatchObject({

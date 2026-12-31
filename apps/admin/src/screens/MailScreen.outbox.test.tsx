@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { QueryClient, QueryClientProvider, QueryObserver } from '@tanstack/react-query'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { MailData } from '../mail/mail-format'
+import { meQuery, queryKeys, switchSiteRole } from '../queries'
 import { Outbox } from './MailScreen'
 
 const failed = (id: string, recipient: string) => ({
@@ -64,7 +65,7 @@ function mount(initial: ReturnType<typeof failed>[]) {
       />
     </QueryClientProvider>,
   )
-  return { release: () => release() }
+  return { queryClient, release: () => release() }
 }
 
 it('«Повторить» не выключается во время запроса, а после него фокус — на соседнее письмо', async () => {
@@ -83,4 +84,22 @@ it('«Повторить» не выключается во время запр�
   request.release()
   await screen.findByText('Письмо для anna@example.com снова в очереди')
   await waitFor(() => expect(document.activeElement).toBe(second))
+})
+
+it('смена роли скрывает адреса очереди и сбрасывает прежние права владельца', async () => {
+  const { queryClient } = mount([failed('a', 'anna@example.com')])
+  await screen.findByText('anna@example.com')
+  queryClient.setQueryData(queryKeys.me, { role: 'owner' })
+  const identity = new QueryObserver(queryClient, meQuery())
+  const stop = identity.subscribe(() => {})
+  const reply = Promise.withResolvers<Response>()
+  vi.stubGlobal('fetch', (input: string) =>
+    String(input).endsWith('/me') ? reply.promise : new Promise(() => {}),
+  )
+  await act(() => switchSiteRole(queryClient, 'site'))
+  await waitFor(() => expect(screen.queryByText('anna@example.com')).toBeNull())
+  expect(queryClient.getQueryData(queryKeys.me)).toBeUndefined()
+  reply.resolve(Response.json({ kind: 'user', user: { role: 'member' } }))
+  await waitFor(() => expect(identity.getCurrentResult().data).toMatchObject({ role: 'member' }))
+  stop()
 })

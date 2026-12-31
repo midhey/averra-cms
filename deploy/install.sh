@@ -389,7 +389,7 @@ pct_decode() { printf '%b' "${1//%/\\x}"; }
 
 # Разбор адреса postgres://пользователь:пароль@хост:порт/база?параметры. Итог — в DBU_* (USER и
 # PASSWORD раскодированы), адрес в каноническом виде — DBU_URL (sslmode=verify-full, sslrootcert —
-# наш CA, если второй аргумент 1). Код 1 и DBU_ERROR — что не так, по-русски. Сам адрес в
+# имя CA из второго аргумента, если он не 0). Код 1 и DBU_ERROR — что не так, по-русски. Сам адрес в
 # сообщения не попадает: в нём пароль
 db_url_parse() {
   local url="$1" ca="${2:-0}" rest authority after userinfo hostport path query param key value
@@ -397,6 +397,7 @@ db_url_parse() {
   local params=() kept=()
   local LC_ALL=C
   local hint='знаки @ : / # ? % пробел и кавычки в пароле и имени пользователя записывают percent-encoded: @ → %40, : → %3A, / → %2F, # → %23, ? → %3F, % → %25'
+  DBU_CA=''
   DBU_ERROR=''
   if [[ ! "$url" =~ ^postgres(ql)?:// ]]; then
     DBU_ERROR='адрес базы должен начинаться с postgres:// (вид postgres://пользователь:пароль@хост:5432/база)'
@@ -465,10 +466,11 @@ db_url_parse() {
       sslmode) sslmode="$value" ;;
       # Свой CA задаёт --db-ca-file: путь внутри контейнеров знает только установка
       sslrootcert)
-        if [[ "$value" != "$DB_CA_MOUNT/ca.pem" ]]; then
+        if [[ ! "$value" =~ ^"$DB_CA_MOUNT"/ca(-[0-9a-f]{64})?\.pem$ ]]; then
           DBU_ERROR='sslrootcert в адресе базы не задают: корневой сертификат провайдера передайте флагом --db-ca-file <файл>'
           return 1
         fi
+        DBU_CA="${value##*/}"
         ;;
       connect_timeout | application_name)
         if [[ ! "$value" =~ ^[A-Za-z0-9_.-]{1,64}$ ]]; then
@@ -515,7 +517,7 @@ db_url_parse() {
   host_in_url="$DBU_HOST"
   [[ "$DBU_HOST" != *:* ]] || host_in_url="[$DBU_HOST]"
   DBU_URL="postgres://$user:$pass@$host_in_url:$DBU_PORT/$DBU_NAME?sslmode=verify-full"
-  [[ "$ca" != 1 ]] || DBU_URL+="&sslrootcert=$DB_CA_MOUNT/ca.pem"
+  [[ "$ca" == 0 ]] || DBU_URL+="&sslrootcert=$DB_CA_MOUNT/$ca"
   for extra in "${kept[@]}"; do DBU_URL+="&$extra"; done
 }
 # ── Конец общего у install.sh и averra.sh ──
@@ -539,7 +541,14 @@ fi
 DATABASE_URL=''
 AVERRA_PG_IMAGE=''
 AVERRA_DB_MODE=''
+db_ca=0
 DB_CA_HOST=''
+# Источник активного сертификата — только адрес в действующем .env. Рядом может лежать
+# сертификат от прерванной записи, на который адрес так и не переключился.
+current_ca() (
+  db_url_parse "$(env_get DATABASE_URL)" 0 2>/dev/null || exit 0
+  [[ -z "$DBU_CA" ]] || printf '%s' "$DBU_CA"
+)
 if [[ "$DB_MODE" == external ]]; then
   AVERRA_DB_MODE='external'
   # CA провайдера: новый из флага или уже лежащий в папке установки
@@ -554,8 +563,15 @@ if [[ "$DB_MODE" == external ]]; then
     grep -q -- '-----BEGIN CERTIFICATE-----' "$DB_CA_FILE_ARG" ||
       fail "$DB_CA_FILE_ARG — не сертификат PEM (нужна строка -----BEGIN CERTIFICATE-----)"
     DB_CA_HOST="$DB_CA_FILE_ARG"
-  elif [[ -f "$INSTALL_DIR/db-tls/ca.pem" ]]; then
-    DB_CA_HOST="$INSTALL_DIR/db-tls/ca.pem"
+    db_ca=ca.pem
+    if [[ -e "$ENV_FILE" || -e "$INSTALL_DIR/db-tls/ca.pem" ]]; then
+      digest="$(sha256sum <"$DB_CA_HOST")" || fail 'сертификат базы не прочитался'
+      db_ca="ca-${digest%% *}.pem"
+    fi
+  elif active_ca="$(current_ca)" && [[ -n "$active_ca" ]]; then
+    db_ca="$active_ca"
+    DB_CA_HOST="$INSTALL_DIR/db-tls/$db_ca"
+    [[ -f "$DB_CA_HOST" ]] || fail 'нет действующего сертификата базы: укажите --db-ca-file'
   fi
   db_url_raw="${AVERRA_DATABASE_URL:-}"
   [[ -n "$db_url_raw" ]] || db_url_raw="$(env_get DATABASE_URL)"
@@ -566,8 +582,6 @@ if [[ "$DB_MODE" == external ]]; then
     read -rs -p 'Адрес внешней базы postgres://пользователь:пароль@хост:5432/база (не показывается): ' db_url_raw
     printf '\n'
   fi
-  db_ca=0
-  [[ -z "$DB_CA_HOST" ]] || db_ca=1
   db_url_parse "$db_url_raw" "$db_ca" || fail "$DBU_ERROR"
   # Адрес с паролем больше не нужен в окружении: его унаследовали бы docker, curl и остальные
   unset db_url_raw AVERRA_DATABASE_URL
@@ -790,8 +804,8 @@ current_db_place() (
 # id сайта из базы по прежнему адресу
 current_db_site() (
   ca=''
-  [[ ! -f "$INSTALL_DIR/db-tls/ca.pem" ]] || ca="$INSTALL_DIR/db-tls/ca.pem"
   db_url_parse "$(env_get DATABASE_URL)" 0 2>/dev/null || exit 0
+  [[ -z "$DBU_CA" ]] || ca="$INSTALL_DIR/db-tls/$DBU_CA"
   external_psql "$INSTALLATION_SQL" "$ca" 2>/dev/null | tr -d '[:space:]' || true
 )
 
@@ -825,16 +839,12 @@ check_installation_db() {
   fi
   if [[ "$saved" =~ $INSTALLATION_ID_RE ]]; then
     known="$saved"
-  elif [[ "$(current_db_place)" == "$place" ]]; then
-    # Сверять не с чем (установку ставил прежний install.sh), но сервер и база в адресе прежние:
-    # сменился пароль или параметр
-    known="$found"
-  else
+  elif [[ "$(current_db_place)" != "$place" ]]; then
     known="$(current_db_site)"
     [[ "$known" =~ $INSTALLATION_ID_RE ]] || known=''
   fi
   if [[ -z "$known" ]]; then
-    problem "не с чем сверить базу $DBU_NAME: id сайта установки на сервере ещё не записан, а база по прежнему адресу не ответила. Если новый адрес верный, повторите с --existing-db"
+    problem "не с чем сверить базу $DBU_NAME: id сайта установки на сервере ещё не записан, а прежний адрес совпадает с новым или не отвечает. Если новый адрес верный, повторите с --existing-db"
     return 1
   fi
   if [[ "$known" != "$found" ]]; then
@@ -1111,16 +1121,17 @@ write_env() {
   tmp="$(umask 077 && mktemp "$INSTALL_DIR/.env.XXXXXX")" ||
     fail "$ENV_FILE не записался (есть ли место на диске?): прежний файл не менялся"
   ENV_TMP="$tmp"
-  if ! env_content >"$tmp" || ! chmod 600 "$tmp" || ! mv -f "$tmp" "$ENV_FILE"; then
+  if ! env_content >"$tmp" || ! chmod 600 "$tmp"; then
     fail "$ENV_FILE не записался (есть ли место на диске?): прежний файл не менялся"
   fi
-  ENV_TMP=''
-  # Сертификат базы — в паре с адресом: встаёт на место, только когда записан и .env
+  # Старый адрес продолжает ссылаться на прежний файл до единственного переключения .env.
   if [[ -n "$DB_CA_TMP" ]]; then
-    mv -f "$DB_CA_TMP" "$INSTALL_DIR/db-tls/ca.pem" ||
-      fail "сертификат базы не встал на место ($INSTALL_DIR/db-tls/ca.pem), а .env уже новый: повторите команду"
+    mv -f "$DB_CA_TMP" "$INSTALL_DIR/db-tls/$db_ca" ||
+      fail 'сертификат базы не встал на место, прежние сертификат и .env не менялись'
     DB_CA_TMP=''
   fi
+  mv -f "$tmp" "$ENV_FILE" || fail "$ENV_FILE не записался (есть ли место на диске?): прежний файл не менялся"
+  ENV_TMP=''
   trap - EXIT INT TERM HUP
 }
 
@@ -1174,7 +1185,7 @@ fi
 # CA провайдера внешней базы: не секрет, его читают API и клиент PostgreSQL в контейнерах
 if [[ "$DB_MODE" == external ]]; then
   (umask 022 && mkdir -p "$INSTALL_DIR/db-tls")
-  if [[ -n "$DB_CA_FILE_ARG" && ! "$DB_CA_FILE_ARG" -ef "$INSTALL_DIR/db-tls/ca.pem" ]]; then
+  if [[ -n "$DB_CA_FILE_ARG" && ! "$DB_CA_FILE_ARG" -ef "$INSTALL_DIR/db-tls/$db_ca" ]]; then
     # Готовится рядом, на место встаёт вместе с .env (write_env)
     DB_CA_TMP="$INSTALL_DIR/db-tls/ca.pem.new"
     if ! cp "$DB_CA_FILE_ARG" "$DB_CA_TMP" || ! cmp -s "$DB_CA_FILE_ARG" "$DB_CA_TMP" ||

@@ -35,6 +35,8 @@ export const siteSessions = pgTable(
     userId: uuid()
       .notNull()
       .references(() => siteUsers.id, { onDelete: 'cascade' }),
+    // Регистрация в приложении сайта может закончиться раньше, чем жизнь самого аккаунта.
+    registrationId: uuid(),
     token: text().notNull().unique(),
     expiresAt: timestamp({ withTimezone: true }).notNull(),
     createdAt: timestamp({ withTimezone: true }).notNull().defaultNow(),

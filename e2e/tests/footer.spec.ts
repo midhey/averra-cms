@@ -178,6 +178,7 @@ test('большой подвал: публикация с политикой, �
   const site = await visitor(browser, 375, false)
   await site.page.goto(urls.renderer)
   const form = site.page.getByRole('form', { name: 'Есть вопросы?' })
+  await expect(form).toHaveAttribute('action', /~footer\?p=[a-f0-9-]{36}$/)
   await form.getByLabel('Телефон').fill(phone)
   await form.getByLabel('Я согласен на обработку персональных данных').check()
   await form.getByRole('button', { name: 'Перезвоните мне' }).click()

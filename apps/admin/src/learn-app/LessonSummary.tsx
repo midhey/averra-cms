@@ -20,6 +20,9 @@ import { LearnLink } from './navigation'
 import { passScore } from './progress'
 
 export type LessonOutcome = {
+  exerciseCount: number
+  correct: number
+  checked: number
   score: number
   xp: number
   dailyXp: number
@@ -35,9 +38,6 @@ export function LessonSummary({
   title,
   level,
   outcome,
-  exerciseCount,
-  correct,
-  checked,
   next,
   neighbors,
   repeat,
@@ -46,15 +46,13 @@ export function LessonSummary({
   title: string
   level?: (typeof LearnLevel.options)[number] | undefined
   outcome: LessonOutcome
-  exerciseCount: number
-  correct: number
-  checked: number
   next?: { id: string; title: string; unit: string } | undefined
   neighbors: ReactNode
   repeat: () => void
 }) {
   const heading = useRef<HTMLHeadingElement>(null)
   useEffect(() => heading.current?.focus(), [])
+  const { exerciseCount, correct, checked } = outcome
   const goalReached = outcome.dailyXp >= outcome.dailyGoal
   const passed = outcome.score >= passScore
   const award = outcome.awards[0]

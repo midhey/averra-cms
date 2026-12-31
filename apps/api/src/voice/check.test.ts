@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { checkVoice } from './check'
+import { opus } from './testing'
 
 // Проба озвучки для averra.sh voice on: контейнер работает — ещё не значит, что модель загрузилась
 
-const ogg = new TextEncoder().encode('OggS и дальше запись')
+const ogg = opus()
 
 describe('checkVoice', () => {
   it('контейнер ещё не слушает — повторяет, пока фраза не запишется', async () => {
@@ -17,6 +18,18 @@ describe('checkVoice', () => {
       checkVoice(speak, { timeoutMs: 5000, retryMs: 1 }),
     ).resolves.toBeGreaterThanOrEqual(0)
     expect(calls).toBe(3)
+  })
+
+  it.each([
+    ['только заголовок OggS', new TextEncoder().encode('OggS')],
+    ['последняя страница обрезана', ogg.subarray(0, ogg.length - 1)],
+    ['в контейнере нет Opus', opus({ codec: 'Speex   ' })],
+    ['в заголовке Opus нет каналов', opus({ channels: 0 })],
+    ['после начального пропуска длительность нулевая', opus({ preSkip: 9_600 })],
+  ] as const)('пробная запись не читается: %s', async (_, bytes) => {
+    await expect(checkVoice(async () => bytes, { timeoutMs: 5000, attempts: 1 })).rejects.toThrow(
+      'Пробная запись не читается',
+    )
   })
 
   it('модель не загружается или вместо записи мусор — ошибка с причиной', async () => {

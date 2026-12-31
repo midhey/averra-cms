@@ -202,6 +202,8 @@ it('сбой удаления файлов не оставляет готовы�
   expect(items.map(({ text }) => text).sort()).toEqual([...texts].sort())
   expect(items.map(({ key }) => key).sort()).toEqual(unused.map(({ key }) => key).sort())
 
+  // Компьютер уступил фразы серверу: пока бронь у него, другой исполнитель не может записать файл.
+  audio.release(api.demoSiteId, 'pc')
   // Одну записали заново под тем же именем: следующая чистка убирает только оставшийся файл
   const [again] = items
   if (!again) throw new Error('Очередь пуста')

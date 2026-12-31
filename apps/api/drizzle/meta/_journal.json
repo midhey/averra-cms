@@ -428,6 +428,20 @@
       "when": 1798583554689,
       "tag": "0060_lead_guest",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1798712646346,
+      "tag": "0061_learn_checkout_session",
+      "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1798712986986,
+      "tag": "0062_learn_passed_at",
+      "breakpoints": true
     }
   ]
 }

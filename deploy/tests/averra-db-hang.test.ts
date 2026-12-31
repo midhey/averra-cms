@@ -93,3 +93,39 @@ describe('внешняя база: таблицу держит другой се
     expect(srv.state('restore-last.json')).toMatchObject({ result: 'failed', dbRestored: false })
   })
 })
+
+it.each([
+  ['повторная проверка базы', false, "datname = 'averra_rolled_back_"],
+  ['страховочный дамп', true, 'pg_dump -Fc'],
+  ['загрузка дампа', true, '--single-transaction'],
+])('ограничено ожидание при откате: %s', (_step, external, dbHangsOnce) => {
+  const srv = server({ external })
+  expect(
+    srv.run(['update', '--version', '0.7.0', '--yes'], {
+      migratesOn: '0.7.0',
+      killOn: 'exec -T api node -e',
+    }).status,
+  ).toBe(3)
+  const run = srv.run(['update-resume'], {
+    unhealthy: ['0.7.0'],
+    dbHangsOnce,
+    dbTimeout: 1,
+    dbTransferTimeout: 2,
+  })
+  expect(existsSync(join(srv.fake, 'hung-once'))).toBe(true)
+  expect(srv.log('db-hang-finished')).toBe('')
+  if (run.status === 3) expect(srv.run(['update-resume']).status).toBe(0)
+  else expect(run.status).toBe(0)
+  expect(srv.migrations(external ? 'ext' : 'averra')).toBe('15')
+})
+it('ограничено ожидание списка файлов после остановки API', () => {
+  const srv = server({ external: true })
+  const run = srv.run(['update', '--version', '0.7.0', '--yes'], {
+    dbHangsOnce: 'from media m',
+    dbTimeout: 1,
+  })
+  expect(run.status, run.output).toBe(1)
+  expect(existsSync(join(srv.fake, 'hung-once'))).toBe(true)
+  expect(srv.log('db-hang-finished')).toBe('')
+  expect(srv.running()).toBe('0.6.0')
+})

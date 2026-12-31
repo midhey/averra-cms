@@ -59,10 +59,11 @@ export async function requestPageMove(
   siteId: string,
   { id, slug }: { id: string; slug: string },
   target: MoveTarget,
+  planVersion: string,
 ) {
   const res = await api.sites[':siteId'].pages[':slug'].move.$post({
     param: { siteId, slug: pageSlugParam(slug) },
-    json: { ...target, page: id },
+    json: { ...target, page: id, planVersion },
   })
   if (res.status !== 200) throw await apiRequestError(res)
   return res.json()

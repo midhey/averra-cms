@@ -275,6 +275,11 @@ export function recordsRoutes(deps: Deps) {
           const result = await records.saveDraft(siteId, id, input)
           if (result.kind === 'missing') return c.json(notFound(NO_RECORD), 404)
           if (result.kind === 'changed') return c.json(draftChanged(RECORD_CHANGED), 409)
+          if (result.kind === 'removed')
+            return c.json(
+              conflict(result.issues[0]?.message ?? 'Поле убрали из типа', result.issues),
+              409,
+            )
           if (result.kind === 'invalid') return c.json(validationError(result.issues), 400)
           if (result.kind === 'media') return c.json(refuseMedia(result.issues), 409)
           return c.json(result.record, 200)

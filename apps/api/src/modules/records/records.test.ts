@@ -164,12 +164,40 @@ describe('поля типа', () => {
     await ok(await saveRecord(other.id, { ...body, updatedAt: other.updatedAt }))
   })
 
-  it('открытый редактор присылает удалённое поле — молча пропускаем; незнакомое — ошибка', async () => {
+  it('снятый флажок убранного поля не меняет черновик', async () => {
+    await custom()
+    const field = { type: 'boolean', name: 'free', label: 'Бесплатно', inCard: true }
+    await ok(await saveType('komanda', { fields: [field] }))
+    const record = await add('komanda', 'a', { values: { free: true } })
+    await ok(await saveType('komanda', { fields: [] }))
+    const res = await saveRecord(record.id, {
+      title: 'Правка',
+      content: { values: { free: false } },
+      updatedAt: record.updatedAt,
+    })
+    expect(res.status).toBe(409)
+    expect((await read(record.id)).updatedAt).toBe(record.updatedAt)
+    await ok(await saveType('komanda', { fields: [field] }))
+    expect((await read(record.id)).content.values).toEqual({ free: true })
+  })
+
+  it('удалённое поле можно прислать без изменений, правка и очистка дают конфликт', async () => {
     await api.services()
     const { id } = await add('uslugi', 'remont', { values: { price: '5 000 ₽' } })
     const { fields } = await readType('uslugi')
     await ok(await saveType('uslugi', { fields: fields.filter(({ name }) => name !== 'price') }))
-    await ok(await saveRecord(id, { title: 'Ремонт', content: { values: { price: 'другое' } } }))
+    const cleared = await saveRecord(id, {
+      title: 'Правка',
+      content: { values: {} },
+      cleared: ['price'],
+    })
+    expect(cleared.status).toBe(409)
+    for (const price of ['другое', '']) {
+      const result = await saveRecord(id, { title: 'Правка', content: { values: { price } } })
+      expect(result.status).toBe(409)
+      expect((await refusal(result)).issues?.[0]?.path).toBe('content.values.price')
+    }
+    await ok(await saveRecord(id, { title: 'Ремонт', content: { values: { price: '5 000 ₽' } } }))
     const res = await refusal(
       await saveRecord(id, { title: 'Ремонт', content: { values: { net: 'x' } } }),
     )
@@ -442,7 +470,7 @@ describe('адреса', () => {
     )
     expect(moved.moves.map(({ to }) => to)).toEqual(['studiya/uslugi', 'studiya/uslugi/remont'])
     expect(await api.locationOf('/uslugi/remont/')).toBe('/studiya/uslugi/remont/')
-    await ok(await send('DELETE', pageUrl('studiya')), 204)
+    await ok(await api.removePage('studiya'), 204)
     expect(await api.locationOf('/studiya/uslugi/remont/')).toBe('/uslugi/remont/')
     expect(await api.locationOf('/uslugi/remont/')).toBe(404)
   })
@@ -467,17 +495,17 @@ describe('адреса', () => {
   it('страницу раздела с записями не удалить; без записей — удаляется, и раздела у типа нет', async () => {
     await api.services()
     const { id } = await add('uslugi', 'remont', { publish: false })
-    const { status, message } = await refusal(await send('DELETE', pageUrl('uslugi')))
+    const { status, message } = await refusal(await api.removePage('uslugi'))
     expect(status).toBe(409)
     expect(message).toContain('«Услуги»')
     await ok(await send('DELETE', `${base}/records/${id}`), 204)
-    await ok(await send('DELETE', pageUrl('uslugi')), 204)
+    await ok(await api.removePage('uslugi'), 204)
     expect((await readType('uslugi')).section).toBeNull()
   })
 
   it('шаблон страницей не переносится и не удаляется, новых по его адресу не создать', async () => {
     await type({ preset: 'services' })
-    expect((await send('DELETE', pageUrl('-uslugi'))).status).toBe(404)
+    expect((await api.removePage('-uslugi')).status).toBe(404)
     expect(
       (await send('POST', `${pageUrl('-uslugi')}/move`, { parent: null, segment: 'x' })).status,
     ).toBe(404)

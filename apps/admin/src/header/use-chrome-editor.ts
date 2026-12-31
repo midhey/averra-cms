@@ -81,7 +81,8 @@ export function useChromeEditor<Body extends object, State extends ChromeDraft<B
   if (!same(base, draft)) {
     setBase(draft)
     const current = schema.safeParse(form)
-    if (current.success && same(current.data, base)) {
+    // Свой ответ уже принят в take: сравнивать ввод с прежней базой больше нельзя.
+    if (!same(seen.current.draft, draft) && current.success && same(current.data, base)) {
       setForm(draft)
       seen.current = { version: serverVersion, draft }
     }

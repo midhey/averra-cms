@@ -249,7 +249,13 @@ export function salesRepo(db: Db) {
           receiptMarkedBy: userId,
           receiptRegisteredAt: sql`coalesce(${learnPayments.receiptRegisteredAt}, ${now.toISOString()}::timestamptz)`,
         })
-        .where(and(sitePayment(siteId, id), eq(learnPayments.status, 'succeeded')))
+        .where(
+          and(
+            sitePayment(siteId, id),
+            eq(learnPayments.status, 'succeeded'),
+            url === null ? undefined : isNotNull(learnPayments.studentId),
+          ),
+        )
         .returning({ id: learnPayments.id })
       return row
     },

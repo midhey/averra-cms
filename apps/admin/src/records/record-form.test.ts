@@ -200,6 +200,14 @@ describe('поля убрали из типа, пока запись откры�
     expect(lostEdits(opened, now, kept, saved)).toHaveLength(2)
   })
 
+  it('очистка убранного поля в сохранившемся пункте тоже считается правкой', () => {
+    const saved = form({ plans: [{ price: 2, note: 'а' }, { note: 'б' }] })
+    const typed = form({ plans: [{ note: 'а' }, { note: 'б' }] })
+    expect(lostEdits(opened, now, typed, saved)).toEqual([
+      { label: 'Тарифы → Цена', text: undefined },
+    ])
+  })
+
   it('пункт списка удалили или добавили: правка в убранном поле остаётся за своим пунктом', () => {
     const saved = form({
       plans: [

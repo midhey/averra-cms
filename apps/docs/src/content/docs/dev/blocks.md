@@ -178,7 +178,10 @@ export const cta = defineBlock({
   и медиазапросы, но не добавляет новые методы: `Promise.withResolvers`, `(?<!…)`, `toSorted`,
   `toSpliced` и `with` у массивов останавливают сборку админки и кабинета
   (`apps/admin/browser-support.ts`). Вместо методов массивов — `[...list].sort()` и `replaceAt`,
-  `removeAt` из `apps/admin/src/forms/list.ts`.
+  `removeAt` из `apps/admin/src/forms/list.ts`. Запрос для `matchMedia` сборка не переписывает:
+  `(width < 64rem)` в строке старый Safari молча считает несовпавшим, поэтому такая запись тоже
+  останавливает сборку. Берите готовые `NARROW_SCREEN`, `PHONE_SCREEN`, `COMPACT_SCREEN` из
+  `apps/admin/src/ui/use-media-query.ts` или пишите `not all and (min-width: 64rem)`.
 - **Раскрывающееся — на `<details>` и `<summary>`.** Бургер-меню, вопросы и ответы, «Подробнее»:
   открывается и закрывается без скрипта, с клавиатуры и для экранного диктора.
 

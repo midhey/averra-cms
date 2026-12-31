@@ -1,7 +1,10 @@
 import { and, eq, sql } from 'drizzle-orm'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
-import { leads, mailOutbox, notificationOutbox } from '../db/schema'
+import { leads, mailOutbox, notificationOutbox, notificationRecipients } from '../db/schema'
+import { MailSendError } from '../mail/mailer'
+import { memoryMailer } from '../mail/memory-mailer'
 import { retryDelayMs, SENDING_LEASE_MS } from '../mail/outbox'
+import { processOutbox } from '../mail/worker'
 import { createTestApi } from '../testing'
 import { enqueueNotifications, notificationOutboxRepo } from './outbox'
 import { leadNotificationSummary } from './recipients'
@@ -145,6 +148,62 @@ describe('очередь уведомлений', () => {
     expect((await summary()).warning).toBeNull()
     await submitLead(api, siteId)
     expect(await ownerMail()).toHaveLength(before + 2)
+  })
+
+  it.each([
+    'сначала почта',
+    'сначала чат',
+    'одновременно',
+    'дошло в чат',
+    'дошло на почту',
+    'прерывание почты',
+  ])('письмо владельцу только после отказа обоих каналов, один раз (%s)', async (order) => {
+    const address = 'manager@example.test'
+    await api.db.delete(mailOutbox)
+    await api.db.insert(notificationRecipients).values({
+      siteId,
+      channel: 'email',
+      address,
+      events: ['lead.new'],
+    })
+    try {
+      expect((await submitLead(api, siteId)).status).toBe(200)
+    } finally {
+      await api.db.delete(notificationRecipients).where(eq(notificationRecipients.address, address))
+    }
+    const [chat] = await rowsOf()
+    const leadId = chat?.leadId
+    if (!leadId) throw new Error('Нет заявки')
+    const letters = () => api.db.select().from(mailOutbox).where(eq(mailOutbox.leadId, leadId))
+    expect(await letters()).toMatchObject([{ recipient: address }])
+    const mailer = memoryMailer({
+      beforeSend: ({ to }) => {
+        if (to !== address || order !== 'дошло на почту') throw new MailSendError('550', true)
+      },
+    })
+    const mail = () => processOutbox({ db: api.db, mailer, maxAttempts: 3, retentionDays: 30 })
+    if (order !== 'дошло в чат') {
+      fake.failNext({ status: 403, description: 'Forbidden: bot was blocked by the user' }, chatId)
+    }
+    if (order === 'одновременно') await Promise.all([pass(new Date()), mail()])
+    else if (order === 'сначала почта' || order === 'дошло на почту') {
+      await mail()
+      expect(await letters()).toHaveLength(1)
+      await pass(new Date())
+    } else {
+      await pass(new Date())
+      expect(await letters()).toHaveLength(1)
+      if (order === 'прерывание почты') {
+        await api.db
+          .update(mailOutbox)
+          .set({ status: 'sending', attempts: 3, lockedUntil: new Date() })
+      }
+      await mail()
+    }
+    await mail()
+    const copies = (await letters()).filter((row) => row.recipient === owner.user.email)
+    expect(copies).toHaveLength(order.startsWith('дошло') ? 0 : 1)
+    if (copies.length) expect(copies[0]?.status).toBe('failed')
   })
 
   it('запасное письмо не записалось — неудача не засчитана, владельцы узнают со второго раза', async () => {

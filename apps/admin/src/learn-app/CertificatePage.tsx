@@ -8,7 +8,7 @@ import { downloadFile } from './download'
 import { LearnSkeleton } from './LearnSkeleton'
 import styles from './learn.module.scss'
 import { LearnLink } from './navigation'
-import { courseProgress, courseStudy, isLevel, lessonsProgress, passScore } from './progress'
+import { courseProgress, isLevel, lessonsProgress, passScore } from './progress'
 import { StudentName } from './state-schema'
 import { studentStore, useStudent } from './student-store'
 import { useProfileLoading } from './sync'
@@ -74,7 +74,12 @@ export function CertificatePage({ moduleId }: { moduleId?: string }) {
   // Сертификат курса читается и по старому прогрессу, где сохранены только сертификаты уровней.
   const earned = moduleId
     ? progress.certificates[moduleId]
-    : total > 0 && done === total && courseStudy(course, progress).lastStudiedAt
+    : total > 0 &&
+      done === total &&
+      lessons
+        .map(({ id }) => progress.lessons[id]?.passedAt ?? progress.lessons[id]?.completedAt ?? '')
+        .sort()
+        .at(-1)
   const toCourse = (
     <LearnLink
       className={buttonClassName()}

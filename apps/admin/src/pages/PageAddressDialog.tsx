@@ -4,6 +4,7 @@ import {
   pageSegment,
   parentPageSlug,
   planPageMove,
+  stableJson,
 } from '@averra/schema'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { type FormEvent, useId, useRef, useState } from 'react'
@@ -75,19 +76,23 @@ export function PageAddressDialog({
   const unchanged = plan?.ok === true && planned.length === 0
 
   const move = useMutation({
-    mutationFn: async () => {
-      // О записях раздела знает только API. Нажали раньше его ответа — дожидаемся, и если адресов
-      // сменится больше, чем было на экране, ждём второго нажатия: уже по полному списку
-      if (!check.data) {
+    mutationFn: async (): Promise<Awaited<ReturnType<typeof requestPageMove>> | undefined> => {
+      // При быстром Enter человек видел только местный расчёт. Даже при том же числе
+      // строк могли измениться адреса, публикация или сама запись.
+      let confirmed = check.data
+      if (!confirmed) {
         const { data, error } = await check.refetch({ cancelRefetch: false })
-        if (!data) throw error
-        if (data.moves.length !== planned.length || shownTarget.current !== targetKey) return
+        if (error || !data) throw error
+        if (shownTarget.current !== targetKey || stableJson(data.moves) !== stableJson(moves))
+          return
+        confirmed = data
       }
-      return requestPageMove(siteId, page, target)
+      return requestPageMove(siteId, page, target, confirmed.planVersion)
     },
     onSuccess: (result) => result && onMoved(result.moves),
-    onError: (error) => {
+    onError: async (error) => {
       const issues = error instanceof ApiRequestError ? issueFieldErrors(error.issues) : {}
+      if (issues.planVersion) await check.refetch()
       const field = firstInvalidField(fieldOrder, issues)
       if (field === undefined) return setFormError(messageOf(error))
       form.showServerErrors(issues)
@@ -186,6 +191,7 @@ export function PageAddressDialog({
           ref={sectionRef}
           label="Раздел"
           name="parent"
+          disabled={move.isPending}
           value={parent ?? ''}
           onChange={(event) => {
             const { value } = event.target
@@ -202,6 +208,7 @@ export function PageAddressDialog({
         <TextInput
           label="Адрес"
           name="segment"
+          readOnly={move.isPending}
           mono
           prefix={parent === null ? '/' : `${pagePath(parent)}/`}
           value={segment}

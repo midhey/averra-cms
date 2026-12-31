@@ -11,6 +11,7 @@ import {
   type RecordFieldsProps,
   type RecordIndex,
   type RecordListProps,
+  recordFieldViews,
   recordImages,
   recordSeo,
   type SiteRecord,
@@ -89,7 +90,12 @@ export function shownRecordFields(
         addAll(known.labelled, labelledInCard(own, roles))
       }
       if (block.type === 'record-fields' && record) {
-        const { items } = block.props as RecordFieldsProps
+        const props = block.props as RecordFieldsProps
+        const hero = blocks.some(({ type }) => type === 'record-hero')
+        const visible = new Set(
+          recordFieldViews(props, record, index, hero).map(({ name }) => name),
+        )
+        const items = props.items.filter(({ field }) => visible.has(field))
         const known = of(record.id)
         addAll(
           known.page,
@@ -157,10 +163,22 @@ export function shownRecord(
     values: Object.fromEntries(
       Object.entries(record.values).flatMap(([name, value]) => {
         const kept = visible(name, value)
-        return kept === undefined ? [] : [[name, kept]]
+        return kept === undefined ? [] : [[name, withoutDecorativeAlt(kept)]]
       }),
     ),
   }
+}
+
+// Описание для соцсетей уже вычислено. Декоративное фото может лежать и внутри группы.
+function withoutDecorativeAlt(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutDecorativeAlt)
+  if (!value || typeof value !== 'object') return value
+  if ('mediaId' in value && 'decorative' in value && value.decorative === true) {
+    return { ...value, alt: '' }
+  }
+  return Object.fromEntries(
+    Object.entries(value).map(([name, item]) => [name, withoutDecorativeAlt(item)]),
+  )
 }
 
 /** Из галереи карточка берёт первое фото, из ссылки — подпись: адреса посетитель не видит */

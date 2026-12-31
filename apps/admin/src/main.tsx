@@ -1,11 +1,11 @@
 import { setupZodMessages } from '@averra/schema'
-import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from '@tanstack/react-router'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { reportCaughtError } from './caught-error'
 import { ApiRequestError } from './errors'
-import { forgetForbidden, queryKeys } from './queries'
+import { adminMutations, forgetForbidden, queryKeys } from './queries'
 import { createAdminRouter } from './router'
 import globalCss from './styles/global.scss?inline'
 import { installGlobalStyle } from './styles/global-style'
@@ -36,7 +36,7 @@ const queryClient = new QueryClient({
       forgetForbidden(error, query)
     },
   }),
-  mutationCache: new MutationCache({ onError: onApiError }),
+  mutationCache: adminMutations(onApiError),
   defaultOptions: {
     queries: {
       // Ответ API 4xx повтором не исправить (сайта нет — его и не будет): сразу показываем

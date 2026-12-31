@@ -407,7 +407,16 @@ function TypeForm({ siteId, type }: { siteId: string; type: RecordTypeView }) {
                 }
                 value={form.section ?? ''}
                 error={errors.section ?? (moves.error ? messageOf(moves.error) : undefined)}
-                onChange={(event) => change({ section: event.target.value || null })}
+                onChange={(event) => {
+                  const section = event.target.value || null
+                  change({
+                    section,
+                    sectionPage:
+                      section === saved.section
+                        ? undefined
+                        : sections.find((page) => page.slug === section)?.id,
+                  })
+                }}
               >
                 <option value="">Без страницы раздела</option>
                 {sections.map((page) => (

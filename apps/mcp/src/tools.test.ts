@@ -566,8 +566,35 @@ describe('записи через MCP', () => {
     const own = cmsTools(clientWith((await api.createToken(siteId, 'записи')).token))
     const save = (input: Record<string, unknown>) =>
       own.saveRecordDraft(SaveRecordDraftInput.parse(input))
-    return { own, save }
+    return { own, save, owner, siteId }
   }
+
+  it('правка цены в убранном поле возвращает отказ и сохраняет версию записи', async () => {
+    const { own, save, owner, siteId } = await setup()
+    const title = 'Ремонт'
+    const { id, updatedAt } = await save({
+      type: 'uslugi',
+      slug: 'remont',
+      title,
+      content: { values: { price: '5000' } },
+    })
+    const result = await api.app.request(`/api/sites/${siteId}/record-types/uslugi`, {
+      method: 'PUT',
+      headers: { ...owner.headers, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        title: 'Услуги',
+        accusative: 'услугу',
+        section: 'uslugi',
+        ownPages: true,
+        fields: [],
+      }),
+    })
+    expect(result.status).toBe(200)
+    await expect(
+      save({ id, title, updatedAt, content: { values: { price: '9000' } } }),
+    ).rejects.toThrow('price')
+    expect(await own.getRecord({ id })).toMatchObject({ updatedAt })
+  })
 
   it('типы приходят со схемой значений и правилами', async () => {
     const { own } = await setup()

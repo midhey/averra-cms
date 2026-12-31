@@ -50,8 +50,14 @@ const request = {
     }),
   publish: (headers: Headers, slug = 'index', siteId = demoSiteId) =>
     app.request(`${page(siteId, slug)}/publish`, { method: 'POST', headers }),
-  remove: (headers: Headers, slug: string, siteId = demoSiteId) =>
-    app.request(page(siteId, slug), { method: 'DELETE', headers }),
+  // Удаление называет id страницы: по тому же адресу могла встать другая. Кому страница не видна,
+  // тот получает отказ раньше, чем сервер посмотрит на id
+  remove: async (headers: Headers, slug: string, siteId = demoSiteId) => {
+    const found = await app.request(page(siteId, slug), { headers })
+    const id = found.ok ? ((await found.json()) as { id: string }).id : undefined
+    const query = id ? `?page=${id}` : ''
+    return app.request(`${page(siteId, slug)}${query}`, { method: 'DELETE', headers })
+  },
   createSite: (headers: Headers, name: string) =>
     app.request('/api/sites', {
       method: 'POST',

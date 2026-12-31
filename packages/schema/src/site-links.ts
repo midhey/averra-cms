@@ -192,7 +192,7 @@ export function siteLinkMover({
    * редирект: он и так молчит (файл страницы главнее), а с новым «куда» дал бы петлю — и таблицу
    * с ней не принять. Уходят только те строки, что сами стоят на петле: остальные исправны
    */
-  const redirects = (rows: unknown) => {
+  const redirects = (rows: unknown, opened: ReadonlySet<string>) => {
     const next = mapped(rows, (row) =>
       isObject(row) && typeof row.to === 'string' ? patched(row, { to: href(row.to) }) : row,
     )
@@ -201,11 +201,18 @@ export function siteLinkMover({
       (row): row is Redirect =>
         isObject(row) && typeof row.from === 'string' && typeof row.to === 'string',
     )
-    const looped = new Set<unknown>(
-      loopedRedirects(readable, (link) => sameSiteRest(link, siteUrl)),
+    const own = (link: string) => sameSiteRest(link, siteUrl)
+    const covered = new Set<unknown>(
+      loopedRedirects(readable, own).filter(({ from }) => opened.has(from.slice(1))),
     )
-    const taken = new Set(moves.map(({ to }) => `/${to}`))
-    return next.filter((row) => !(looped.has(row) && isObject(row) && taken.has(String(row.from))))
+    // Сначала разрываем петли там, где уже отвечает файл. Только у оставшихся петель
+    // (например, при переносе одних черновиков) убираем строки с новых адресов.
+    const taken = new Set(targets.values())
+    const rest = readable.filter((row) => !covered.has(row))
+    for (const row of loopedRedirects(rest, own)) {
+      if (taken.has(row.from.slice(1))) covered.add(row)
+    }
+    return next.filter((row) => !covered.has(row))
   }
 
   const canonical = (seo: unknown) =>
@@ -260,11 +267,11 @@ export function siteLinkMover({
       return isObject(footer) ? patched(footer, { custom: place(footer.custom) }) : footer
     },
     /** Настройки сайта: «куда» редиректов, страница политики, правила robots.txt */
-    settings<T>(settings: T): T {
+    settings<T>(settings: T, opened: ReadonlySet<string> = new Set(targets.values())): T {
       if (!isObject(settings)) return settings
       const { cookies } = settings
       return patched(settings, {
-        redirects: redirects(settings.redirects),
+        redirects: redirects(settings.redirects, opened),
         cookies: isObject(cookies)
           ? patched(cookies, { policyPage: slug(cookies.policyPage) })
           : cookies,

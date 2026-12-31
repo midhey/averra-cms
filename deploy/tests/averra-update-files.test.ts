@@ -43,7 +43,11 @@ describe('обновление: файлы установки не записа�
   it('отметка обновления после бэкапа — прежняя версия снова запущена', () => {
     const srv = server()
     // Место кончилось на бэкапе: отметка пишется, пока API ещё работает, и не пишется после него
-    const run = srv.run(update, { writeFailsOn: 'mktemp .*/\\.update-run\\.' })
+    const run = srv.run(update, {
+      writeFailsOn: 'mktemp .*/\\.update-run\\.',
+      writeFailsFrom: 'pg_dump',
+    })
+    expect(srv.calls().join('\n')).toMatch(/stop api[\s\S]+pg_dump[\s\S]+up -d api/)
     expect(run.status, run.output).toBe(1)
     expect(srv.running()).toBe('0.6.0')
     expect(compose(srv)).toBe('# compose прежний\n')
@@ -109,4 +113,18 @@ describe('обновление: обрыв на записи итога', () => 
     expect(resume.status, resume.output).toBe(0)
     expect(srv.state('update-last.json')).toMatchObject({ result: 'rolled-back' })
   })
+})
+
+it('первая запись обновления не удалась — повтор начинает обновление заново', () => {
+  const srv = server()
+  expect(srv.run(update, { writeFailsOn: 'mktemp .*/\\.update-run\\.' }).status).toBe(1)
+  const again = srv.run(update)
+  expect(again.status, again.output).toBe(0)
+  expect(srv.running()).toBe('0.7.0')
+})
+it('повреждённый журнал не считается успешным откатом', () => {
+  const srv = server()
+  writeFileSync(join(srv.dir, '.update-run'), 'FROM=0.6.0\n')
+  expect(srv.run(['update-resume']).status).toBe(3)
+  expect(existsSync(join(srv.dir, '.update-run'))).toBe(true)
 })

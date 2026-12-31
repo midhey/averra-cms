@@ -53,7 +53,11 @@ export const CONSENT_FIELD = 'consent'
  * Id элемента с текстом успеха в блоке формы: на него API возвращает браузер после приёма заявки, и
  * CSS по :target показывает этот текст вместо формы
  */
-export const sentAnchor = (blockId: string) => `${blockId}-sent`
+export function sentAnchor(blockId: string, pageIds: readonly string[] = []) {
+  // У старой публикации этот id мог занять другой блок. В BlockId знака ~ не бывает.
+  const anchor = `${blockId}-sent`
+  return pageIds.includes(anchor) ? `~sent-${blockId}` : anchor
+}
 /** Значение, которое шлёт отмеченный флажок формы */
 export const CHECKED_VALUE = 'yes'
 

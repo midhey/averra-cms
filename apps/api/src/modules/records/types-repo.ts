@@ -296,14 +296,14 @@ function leavingRecords(
   type: StoredRecordType,
   next: RecordTypeSave,
   sectionOnSite: boolean,
-  own: readonly { id: string; published: unknown }[],
+  addresses: readonly RecordAddress[],
 ) {
   if (!type.ownPages || !type.section) return { ids: [] }
   const noPages = !next.ownPages || next.section === null
   if (!noPages && (next.section === type.section.slug || sectionOnSite)) return { ids: [] }
   return {
-    ids: pagesLive(type) ? own.flatMap((row) => (row.published ? [row.id] : [])) : [],
-    gone: noPages ? own.map((row) => row.id) : [],
+    ids: addresses.flatMap(({ live, record }) => (live ? [record] : [])),
+    gone: noPages ? addresses.map(({ record }) => record) : [],
   }
 }
 
@@ -464,7 +464,9 @@ export function recordTypesRepo(db: Db) {
         if (!type) return { kind: 'missing' as const }
         const moving = input.section !== (type.section?.slug ?? null)
         // Порядок блокировок — из lockPageTree: страницы раньше типа
-        const rows = moving ? await lockedPages(tx, siteId) : []
+        // Первая публикация раздела или шаблона могла открыть записи после чтения типа.
+        const closing = type.ownPages && !input.ownPages
+        const rows = moving || closing ? await lockedPages(tx, siteId) : []
         const [locked] = await tx
           .select({ updatedAt: recordTypes.updatedAt })
           .from(recordTypes)
@@ -490,6 +492,12 @@ export function recordTypesRepo(db: Db) {
         const found = await sectionFor(tx, siteId, input.section, type.id)
         if ('kind' in found) return found
 
+        if (found.page && (moving || input.sectionPage) && found.page.id !== input.sectionPage) {
+          return taken(
+            'Страница раздела изменилась. Обновите страницу админки и выберите раздел заново',
+          )
+        }
+
         let occupied: OccupiedAddress[] = []
         let moves: ReturnType<typeof moveViews> = []
         const addresses = await recordAddresses(tx, siteId)
@@ -503,7 +511,7 @@ export function recordTypesRepo(db: Db) {
           if (!plan.ok) return problemOf(plan)
           moves = moveViews(plan.moves, occupied)
         }
-        const leaving = leavingRecords(type, input, found.page?.published === true, own)
+        const leaving = leavingRecords(type, input, found.page?.published === true, ownAddresses)
         if (moves.length > 0) await lockLinkedRecords(tx, siteId)
         const uses = await leavingConflict(tx, siteId, leaving, 'снять её с сайта', deps)
         if (uses) return { kind: 'used' as const, uses }

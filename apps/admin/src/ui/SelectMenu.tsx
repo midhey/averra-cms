@@ -14,7 +14,7 @@ import styles from './SelectMenu.module.scss'
 import { useMediaQuery } from './use-media-query'
 
 /** Свой список — только при точном указателе и ширине от 40rem; на телефоне — нативный */
-export const FANCY_SELECT = '(pointer: fine) and (width >= 40rem)'
+export const FANCY_SELECT = '(pointer: fine) and (min-width: 40rem)'
 
 type Choice = { value: string; label: string; disabled: boolean }
 

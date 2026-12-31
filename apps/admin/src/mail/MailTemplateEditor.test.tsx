@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
-import { DRAFT_CHANGED_CODE } from '@averra/schema'
+import { DRAFT_CHANGED_CODE, draftVersion } from '@averra/schema'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiRequestError } from '../errors'
+import { formatDateTime } from '../pages-format'
 import { changeMailTemplate, type EditableMailTemplate } from '../queries'
 import { ConfirmProvider } from '../ui/Confirm'
 import { MailTemplateEditor } from './MailTemplateEditor'
@@ -39,6 +40,40 @@ describe('редактор письма', () => {
     }
   })
 
+  it('после отмены уже опубликованного черновика видны автор и время новой публикации', async () => {
+    const publishedAt = '2026-12-15T12:34:00.000Z'
+    vi.stubGlobal('fetch', async () =>
+      Response.json({
+        ok: true,
+        version: 'v2',
+        published: text,
+        publishedAt,
+        publishedBy: 'Борис',
+      }),
+    )
+    render(
+      <ConfirmProvider>
+        <MailTemplateEditor
+          template={{
+            ...template,
+            published: { ...text, subject: 'Раньше' },
+            publishedBy: 'Анна',
+            publishedAt: '2026-12-01T12:34:00.000Z',
+          }}
+          onAction={(action, text, version) =>
+            changeMailTemplate('site', template.id, action, text, version)
+          }
+        />
+      </ConfirmProvider>,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Отменить черновик' }))
+    await screen.findByText('Черновик отменён')
+    expect(screen.getByText(/Опубликовано:/).textContent).toBe(
+      `Опубликовано: Борис · ${formatDateTime(publishedAt)}`,
+    )
+    expect(screen.getByDisplayValue(text.subject)).toBeTruthy()
+  })
+
   it('помечает черновик ИИ, вставляет в позицию курсора, показывает безопасный предпросмотр', async () => {
     const action = vi.fn(async () => ({ subject: 'Пример', html: '<p>Пример</p>', text: 'Пример' }))
     const { container } = render(
@@ -60,6 +95,32 @@ describe('редактор письма', () => {
       { ...text, body: '{siteName}Здравствуйте!' },
       'v1',
     )
+  })
+
+  it('после обрыва связи повтор учитывает черновик вместе с действующим письмом', async () => {
+    const published = { ...text, subject: 'На сайте' }
+    const saved = draftVersion({ draft: text, published })
+    let first = true
+    const action = vi.fn(async (_action: string, _text: unknown, version: string) => {
+      if (first) {
+        first = false
+        throw new ApiRequestError(502, 'Нет ответа')
+      }
+      if (version !== saved)
+        throw new ApiRequestError(409, 'Текст изменили', [], DRAFT_CHANGED_CODE)
+      return { version: 'v3' }
+    })
+    render(
+      <ConfirmProvider>
+        <MailTemplateEditor template={{ ...template, published }} onAction={action} />
+      </ConfirmProvider>,
+    )
+    const save = screen.getByRole('button', { name: 'Сохранить черновик' })
+    await userEvent.click(save)
+    await userEvent.type(screen.getByLabelText('Тема'), '!')
+    await userEvent.click(save)
+    expect(action).toHaveBeenLastCalledWith('draft', { ...text, subject: 'Спасибо!' }, saved)
+    expect(await screen.findByText('Черновик сохранён')).toBeTruthy()
   })
 
   it('черновик изменили в другом месте: свежая версия заменяет текст и версию', async () => {

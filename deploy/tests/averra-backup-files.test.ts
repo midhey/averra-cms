@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { server } from './averra-server'
@@ -126,4 +126,32 @@ describe('бэкап: файлы из базы и архив медиатеки'
     const [name = ''] = srv.backups()
     expect(existsSync(join(srv.dir, 'backups', name, 'missing-files.txt'))).toBe(false)
   })
+})
+
+it('пропуски не вытесняют последнюю копию со всеми файлами даже через несколько дней', () => {
+  const srv = server({
+    env: [
+      'BACKUP_KEEP=1',
+      'BACKUP_S3_BUCKET=studio-backups',
+      'BACKUP_S3_ACCESS_KEY_ID=ключ',
+      'BACKUP_S3_SECRET_ACCESS_KEY=секрет',
+    ],
+  })
+  srv.requireFiles({ media: ['site/original.jpg'] })
+  expect(srv.run(['backup'], { now: '2020-01-01 UTC' }).status).toBe(0)
+  const [full = ''] = srv.backups()
+  rmSync(join(srv.fake, 'data/media/site/original.jpg'))
+  for (const day of ['02', '03']) {
+    const run = srv.run(['backup'], { now: `2020-01-${day} UTC` })
+    expect(run.status, run.output).toBe(0)
+    expect(srv.backups()).toContain(full)
+    expect(srv.calls().join('\n')).not.toContain(`purge averra:${full}`)
+    expect(run.stdout).toContain('сверх срока')
+  }
+  const verify = srv.run(['verify', srv.state('backup-last.json').name])
+  expect(verify.stdout).not.toContain('в порядке')
+  srv.putMedia('site/original.jpg', 'на месте')
+  expect(srv.run(['backup']).status).toBe(0)
+  expect(srv.backups()).not.toContain(full)
+  expect(srv.calls().join('\n')).toContain(`purge averra:${full}`)
 })

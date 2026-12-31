@@ -2,6 +2,7 @@ import type { MailTemplateText } from '@averra/schema'
 import type { SecretBox } from '../crypto/secret-box'
 import type { Db } from '../db/client'
 import { errorLine } from '../log-error'
+import { fallbackToOwners } from '../notifications/fallback'
 import { type Mailer, MailSendError, type MailStep } from './mailer'
 import { type ClaimedMail, LINK_EXPIRED_ERROR, outboxRepo, retryDelayMs } from './outbox'
 import { unsealMailData } from './sealed-data'
@@ -109,7 +110,12 @@ export async function processOutbox({
     aborted: false,
   }
   const currentMailer = typeof mailer === 'function' ? mailer : async () => mailer
-  await repo.failStale({ now: now(), maxAttempts })
+  await db.transaction(async (tx) => {
+    const stale = await outboxRepo(tx).failStale({ now: now(), maxAttempts })
+    for (const mail of stale) {
+      if (mail.template === 'lead-new') await fallbackToOwners(tx, mail, now())
+    }
+  })
   await repo.expireLinks(now())
   const batch = await repo.claimDue({ now: now(), limit: batchSize, maxAttempts })
   result.claimed = batch.length
@@ -214,13 +220,21 @@ export async function processOutbox({
       }
       const permanent =
         error instanceof MailDataError || (error instanceof MailSendError && error.permanent)
-      const outcome = await repo.markFailedAttempt(mail, {
+      const failure = {
         now: now(),
         error: errorLine(error),
         permanent,
         unconfirmed: error instanceof MailSendError && error.unconfirmed,
         maxAttempts,
-      })
+      }
+      const outcome =
+        mail.template === 'lead-new'
+          ? await db.transaction(async (tx) => {
+              const status = await outboxRepo(tx).markFailedAttempt(mail, failure)
+              if (status === 'failed') await fallbackToOwners(tx, mail, failure.now)
+              return status
+            })
+          : await repo.markFailedAttempt(mail, failure)
       result[outcome] += 1
       log(
         `Письмо ${mail.id} (${mail.template}) не отправлено, попытка ${mail.attempts}: ${errorLine(error)}`,

@@ -198,21 +198,6 @@ export function settingsRoutes(deps: SettingsDeps) {
     })
   }
 
-  /** Страница политики — страница этого сайта: ссылка на несуществующую на сайте не появится */
-  async function missingPolicyPage(siteId: string, patch: SiteSettingsPatch): Promise<Issue[]> {
-    const slug = patch.cookies?.policyPage
-    if (!slug) return []
-    // Шаблон страницы записи лежит среди страниц, но своего адреса на сайте у него нет
-    const page = await pages.findPage(siteId, slug)
-    if (page && page.recordTypeId === null) return []
-    return [
-      {
-        path: 'cookies.policyPage',
-        message: `Страницы /${slug} на сайте нет: выберите другую или создайте её из шаблона`,
-      },
-    ]
-  }
-
   /** Страница /account из времён до кабинета: на сайте открылась бы она, а не кабинет */
   async function cabinetAddressTaken(siteId: string, patch: SiteSettingsPatch): Promise<Issue[]> {
     if (!patch.cabinet?.enabled || !(await pages.findPage(siteId, ACCOUNT_SLUG))) return []
@@ -246,7 +231,6 @@ export function settingsRoutes(deps: SettingsDeps) {
             ...(await unusableIcon(siteId, patch)),
             ...(await shadowedRedirects(siteId, patch)),
             ...(await sameSiteLoops(siteId, patch)),
-            ...(await missingPolicyPage(siteId, patch)),
             ...(await cabinetAddressTaken(siteId, patch)),
           ]
           const refuse = (found: Issue[]) =>
@@ -254,6 +238,13 @@ export function settingsRoutes(deps: SettingsDeps) {
           if (issues.length > 0) return refuse(issues)
           const saved = await repo.update(siteId, patch, c.req.valid('query').version)
           if (saved === 'changed') return c.json(settingsChanged(), 409)
+          if (saved === 'policy')
+            return refuse([
+              {
+                path: 'cookies.policyPage',
+                message: `Страницы /${patch.cookies?.policyPage} на сайте нет: выберите другую или создайте её из шаблона`,
+              },
+            ])
           if (saved === 'media') return refuse(await missingMedia(siteId, patch))
           if (!saved) return c.json(notFound('Сайт не найден'), 404)
           if (!needsRebuild(patch)) return c.json(response(saved), 200)

@@ -12,6 +12,7 @@ import {
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { server } from './averra-server'
 import { bash, pathEntry, posix, systemBin, tempDir } from './bash'
 import { fakeSsh, type SshFakes } from './fake-ssh'
 
@@ -37,6 +38,8 @@ type Fakes = {
   caddyRunning?: boolean
   /** mv временного .env на место падает: прогон обрывается посреди записи .env */
   failEnvMove?: boolean
+  failCaMove?: boolean
+  interruptCaMove?: boolean
   /** Место на диске кончилось, пока в новый .env переписывались свои строки прежнего */
   envDiskFull?: boolean
   /** Место на диске кончилось, пока копировался сертификат внешней базы */
@@ -120,6 +123,15 @@ function fakeBin(root: string, fakes: Fakes) {
     write(
       'mv',
       `case "$*" in *"/.env."*) echo "mv: No space left on device" >&2; exit 1 ;; esac\nexec ${systemBin}/mv "$@"`,
+    )
+  }
+  if (fakes.failCaMove || fakes.interruptCaMove) {
+    write(
+      'mv',
+      `if [[ "$*" == *ca.pem.new* ]]; then
+  ${fakes.interruptCaMove ? `${systemBin}/mv "$@" && kill -9 "$PPID"` : 'exit 1'}
+fi
+exec ${systemBin}/mv "$@"`,
     )
   }
   if (fakes.envDiskFull) {
@@ -2006,6 +2018,7 @@ describe('внешняя база (--external-db)', () => {
         'AVERRA_PG_IMAGE=postgres:17.11-alpine3.24',
       ),
     )
+    writeFileSync(join(dir, '.installation-id'), SITE_ID)
     const same = install(['--dir', posix(dir), '--yes', '--env-only'], {
       fakes: { dbFacts: '180006|t|t|30|t' },
     })
@@ -2048,9 +2061,10 @@ describe('внешняя база (--external-db)', () => {
     const saved = (dir: string) => readFileSync(join(dir, '.installation-id'), 'utf8').trim()
 
     /** Работающая установка на базе averra_site: владелец создан, id сайта записан (или ещё нет) */
-    function live(id?: string) {
+    function live(id?: string, from?: string) {
       const dir = join(tempDir(), 'inst')
       const first = install([...external, '--dir', posix(dir), '--env-only'], {
+        from,
         env: { AVERRA_DATABASE_URL: url },
       })
       expect(first.status, first.output).toBe(0)
@@ -2088,6 +2102,28 @@ describe('внешняя база (--external-db)', () => {
       const run = move(dir, { averra_other: SITE_ID })
       expect(run.status, run.output).toBe(0)
       expect(env()).toContain('/averra_other')
+    })
+
+    it('прежний адрес без сохранённого id требует подтверждения', () => {
+      // В неглубокой копии без тега оставляем те же файлы установки без сохранённого id.
+      const kit = tempDir()
+      for (const file of ['install.sh', 'averra.sh', 'compose.yaml', 'compose.external.yaml']) {
+        const old = spawnSync('git', ['show', `v0.21.0:deploy/${file}`])
+        if (old.status !== 0) break
+        writeFileSync(join(kit, file), old.stdout)
+      }
+      const { dir, env } = live(
+        undefined,
+        existsSync(join(kit, 'compose.external.yaml')) ? kit : undefined,
+      )
+      const before = env()
+      const run = install(['--dir', posix(dir), '--yes', '--env-only'], {
+        fakes: { ...migrated, siteIds: { averra_site: OTHER_ID } },
+        env: { AVERRA_DATABASE_URL: url },
+      })
+      expect(run.status, run.output).toBe(1)
+      expect(run.stderr).toContain('--existing-db')
+      expect(env()).toBe(before)
     })
 
     it('id ещё не записан (прежний install.sh) — берётся из базы по прежнему адресу', () => {
@@ -2133,6 +2169,25 @@ describe('внешняя база (--external-db)', () => {
         install([...args, ...flags], { fakes: { dns: dnsOk, ...next }, env })
       return { dir, again }
     }
+
+    it.each(['install-units', 'backup'])(
+      '%s не подтверждает базу до создания владельца',
+      (command) => {
+        const srv = server({ external: true })
+        rmSync(join(srv.dir, '.env'))
+        const args = [...external, '--dir', posix(srv.dir)]
+        const env = { AVERRA_DATABASE_URL: url, AVERRA_OWNER_PASSWORD: 'пароль-владельца' }
+        expect(
+          install(args, { env, fakes: { dns: dnsOk, pullError: 'manifest unknown' } }).status,
+        ).toBe(1)
+        expect(saved(srv.dir)).toMatch(/^pending /)
+        expect(srv.run([command]).status).toBe(0)
+        const again = install(args, { env, fakes: migrated })
+        expect(again.status, again.output).toBe(1)
+        expect(again.calls()).not.toMatch(/up -d|user-create/)
+        expect(saved(srv.dir)).toMatch(/^pending /)
+      },
+    )
 
     it('образы не скачались — повтор установки сверяет базу: пустая подходит, заполненная — нет', () => {
       const { dir, again } = interrupted({ pullError: 'manifest unknown' })
@@ -2271,6 +2326,28 @@ describe('внешняя база (--external-db)', () => {
     expect(bad.stderr).toContain('не сертификат PEM')
   })
 
+  it.each([{ failCaMove: true }, { interruptCaMove: true }])(
+    'смена адреса и CA прервана при переносе сертификата %j',
+    (fakes) => {
+      const root = tempDir()
+      const dir = join(root, 'inst')
+      const ca = join(root, 'ca.pem')
+      const args = [...external, '--dir', posix(dir), '--env-only', '--db-ca-file', posix(ca)]
+      const pem = '-----BEGIN CERTIFICATE-----\nold\n-----END CERTIFICATE-----\n'
+      writeFileSync(ca, pem)
+      expect(install(args, { env: { AVERRA_DATABASE_URL: url } }).status).toBe(0)
+      const before = readEnv(dir).DATABASE_URL
+      writeFileSync(ca, pem.replace('old', 'new'))
+      const run = install(args, {
+        env: { AVERRA_DATABASE_URL: url.replace('db.example', 'other.example') },
+        fakes,
+      })
+      expect(run.status).not.toBe(0)
+      expect(readEnv(dir).DATABASE_URL).toBe(before)
+      expect(readFileSync(join(dir, 'db-tls', 'ca.pem'), 'utf8')).toBe(pem)
+    },
+  )
+
   it('сертификат базы и .env меняются вместе: не записался любой из них — оба прежние', () => {
     const root = tempDir()
     const dir = join(root, 'inst')
@@ -2289,10 +2366,14 @@ describe('внешняя база (--external-db)', () => {
       expect(run.status, JSON.stringify(fakes)).toBe(1)
       expect(readFileSync(join(dir, 'db-tls', 'ca.pem'), 'utf8')).toBe(readFileSync(old, 'utf8'))
       expect(readFileSync(join(dir, '.env')).equals(before)).toBe(true)
-      expect(readdirSync(join(dir, 'db-tls'))).toEqual(['ca.pem'])
+      expect(readEnv(dir).DATABASE_URL).toContain('sslrootcert=/run/averra-db/ca.pem')
     }
     expect(install([...args, posix(next)], { env }).status).toBe(0)
-    expect(readFileSync(join(dir, 'db-tls', 'ca.pem'), 'utf8')).toBe(readFileSync(next, 'utf8'))
+    const active = readEnv(dir).DATABASE_URL?.match(/\/(ca-[a-f0-9]{64}\.pem)/)?.[1] ?? ''
+    expect(readFileSync(join(dir, 'db-tls', active), 'utf8')).toBe(readFileSync(next, 'utf8'))
+    expect(readFileSync(join(dir, 'db-tls', 'ca.pem'), 'utf8')).toBe(readFileSync(old, 'utf8'))
+    expect(install(['--dir', posix(dir), '--env-only', '--yes']).status).toBe(0)
+    expect(readEnv(dir).DATABASE_URL).toContain(active)
   })
 
   it('--db-ca-file с относительным путём — в docker уходит абсолютный (иначе это имя тома)', () => {

@@ -198,8 +198,9 @@ export function learnAudioSiteRoutes(
           ]),
           400,
         )
-      if (!(await audio.save(siteId, actor.tokenId, pending, bytes, info)))
-        return c.json(conflict('Фразы уже нет в очереди'), 409)
+      const saved = await audio.save(siteId, actor.tokenId, pending, bytes, info)
+      if (saved === 'revoked') return c.json(unauthorized('Компьютер отключён от озвучки'), 401)
+      if (!saved) return c.json(conflict('Фразы уже нет в очереди'), 409)
       log(
         `Озвучка загружена (сайт ${siteId}, токен ${actor.tokenId}, ключ ${key}, ${bytes.byteLength} байт, ${info.durationMs} мс)`,
       )

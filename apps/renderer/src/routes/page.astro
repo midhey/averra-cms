@@ -177,7 +177,9 @@ const footerView = siteFooterView({
   // Стандартной 404 нет в базе — API заявку с неё не примет, поэтому формы на ней нет (null)
   formAction:
     bySlug.get(page.slug) === page
-      ? formActionFor(site.id, page.slug, { record: page.record?.id })(FOOTER_FORM_ID)
+      ? formActionFor(site.id, page.slug, { page: page.id, record: page.record?.id })(
+          FOOTER_FORM_ID,
+        )
       : null,
   year: new Date().getFullYear(),
 })
@@ -224,7 +226,10 @@ const needed = windowsAndBehaviors({
 // Версия страницы-окна, которую увидит посетитель: с ней форма окна шлёт заявку (formActionFor)
 const windows = needed.windows.flatMap((candidate) => {
   const view = siteWindowView(candidate, (slug) =>
-    formActionFor(site.id, slug, { publishedAt: bySlug.get(slug)?.publishedAt }),
+    formActionFor(site.id, slug, {
+      page: bySlug.get(slug)?.id,
+      publishedAt: bySlug.get(slug)?.publishedAt,
+    }),
   )
   return view ? [view] : []
 })
@@ -300,6 +305,7 @@ if (import.meta.env.DEV) {
           learn={learn}
           media={media}
           formAction={formActionFor(site.id, page.slug, {
+            page: page.id,
             publishedAt: page.publishedAt,
             record: page.record?.id,
           })}

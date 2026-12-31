@@ -45,6 +45,8 @@ export type LearnPlacementResult = z.infer<typeof LearnPlacementResult>
 export const LearnLessonProgress = z.object({
   score: z.number().min(0).max(1),
   completedAt: LearnDay,
+  /** День первого зачёта, если он отличается от первого завершения */
+  passedAt: LearnDay.optional(),
 })
 export type LearnLessonProgress = z.infer<typeof LearnLessonProgress>
 

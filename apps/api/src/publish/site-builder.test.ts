@@ -70,6 +70,67 @@ async function storageWithImage() {
 }
 
 describe('файлы релиза', () => {
+  it('карточка, иконки и HTML берутся из одного снимка даже при смене адреса во время сборки', async () => {
+    const storage = await storageWithImage()
+    const publishDir = await tempDir('publish')
+    const background = '#ffffff'
+    const first = { slug: 'uslugi/remont', title: 'Ремонт', icon: mediaId, background }
+    const second = {
+      slug: 'catalog/remont',
+      title: 'Новый ремонт',
+      icon: svgId,
+      background: '#121212',
+    }
+    let current = first
+    const build = staticSiteBuilder({
+      publishDir,
+      keepReleases: 2,
+      storage,
+      render: async ({ outDir }) => {
+        const { slug, title, icon, background } = current
+        current = second
+        await mkdir(join(outDir, '_averra'), { recursive: true })
+        await writeFile(join(outDir, 'index.html'), title)
+        await writeFile(
+          join(outDir, RELEASE_MEDIA_FILE),
+          JSON.stringify({
+            ids: [icon],
+            icon: { mediaId: icon, background },
+            cards: [
+              {
+                slug,
+                card: {
+                  title,
+                  siteName: 'Услуги',
+                  domain: 'example.ru',
+                  colors: { background, text: '#112233', muted: '#777777', accent: '#ff8800' },
+                },
+              },
+            ],
+          }),
+        )
+        return {}
+      },
+      images: {
+        card: async ({ title }) => new TextEncoder().encode(title),
+        icon: async ({ mediaId, background }) =>
+          new TextEncoder().encode(`${mediaId} ${background}`),
+      },
+    })
+    for (const snapshot of [first, second]) {
+      const { release } = await build(siteId, new AbortController().signal)
+      const dir = join(publishDir, siteId, 'releases', release)
+      expect(await readFile(join(dir, 'index.html'), 'utf8')).toBe(snapshot.title)
+      expect(await readFile(join(dir, 'og', `${snapshot.slug}.png`), 'utf8')).toBe(snapshot.title)
+      for (const file of ['favicon.ico', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png']) {
+        expect(await readFile(join(dir, file), 'utf8')).toBe(
+          `${snapshot.icon} ${snapshot.background}`,
+        )
+      }
+      await expect(stat(join(dir, RELEASE_MEDIA_FILE))).rejects.toMatchObject({ code: 'ENOENT' })
+    }
+  })
+
   it('находит файлы картинок в srcset и src, без повторов и без оригинала', () => {
     const html = `${pageHtml('x')}<img src="/media/${mediaId}/original.jpg"><img src="/media/${mediaId}/960.jpg"><img src="https://site.ru/media/${svgId}/image.svg">`
     expect(referencedMedia(html)).toEqual([

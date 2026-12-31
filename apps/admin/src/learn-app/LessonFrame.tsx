@@ -14,6 +14,8 @@ type LessonControls = {
   navigation: LessonNavigation
   remaining: number
   finish: () => void
+  /** Урок завершается: кнопка занята и второй раз не нажимается */
+  finishing?: boolean
 }
 
 export function LessonFrame({
@@ -118,7 +120,7 @@ export function LessonFrame({
 }
 
 function LessonActions({
-  controls: { navigation, remaining, finish },
+  controls: { navigation, remaining, finish, finishing = false },
   elementRef,
 }: {
   controls: LessonControls
@@ -154,10 +156,14 @@ function LessonActions({
           className={styles.lessonForward}
           aria-describedby={navigation.last && remaining > 0 ? 'learn-remaining' : undefined}
           disabled={navigation.last ? remaining > 0 : !navigation.next}
+          loading={navigation.last && finishing}
           onClick={navigation.last ? finish : navigation.next}
         >
           {navigation.last ? 'Завершить урок' : 'Дальше'}
-          <Icon name={navigation.last ? 'check' : 'chevron-right'} />
+          {/* Занятая кнопка показывает спиннер: вторая иконка рядом с ним лишняя */}
+          {!(navigation.last && finishing) && (
+            <Icon name={navigation.last ? 'check' : 'chevron-right'} />
+          )}
         </Button>
       </div>
     </nav>

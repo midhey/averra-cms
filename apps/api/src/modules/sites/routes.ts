@@ -1,6 +1,5 @@
 import {
   ExistingPageSlug,
-  formAnchorIssues,
   MAIN_PAGE_SLUG,
   missingSectionMessage,
   NewPage,
@@ -12,10 +11,13 @@ import {
   PageMoveInput,
   type PageMoveProblem,
   PagePublish,
+  PageRemovalQuery,
   PageSegment,
   PageSlug,
   pageTemplateContent,
+  recordIndex,
   recordListIssues,
+  recordListSizeIssue,
   recordPlaceIssues,
   recordTemplateDraft,
   type SiteSeo,
@@ -34,12 +36,13 @@ import { checkPageCustomBlocks, customBlocksConflict } from '../custom-blocks/se
 import { leadsRepo } from '../leads/repo'
 import type { LearnForSite } from '../shared/learn-for-site'
 import { missingMediaIssues } from '../shared/media-refs'
+import { publishedRecords } from '../shared/site-records'
 import { effectiveSiteUrl } from '../shared/site-url'
 import { recordTypesOf } from '../shared/stored-records'
 import { readStoredSettings } from '../shared/stored-settings'
 import { publishedTheme } from '../shared/stored-theme'
 import { movePage, previewMove, previewRemoval, removePage } from './move'
-import { sitesRepo } from './repo'
+import { FormAnchorConflict, sitesRepo } from './repo'
 import { setupChecklist } from './setup'
 import { siteSnapshot } from './snapshot'
 import { isRecordTemplate, templateRefusal } from './template-access'
@@ -59,8 +62,10 @@ const PAGE_GONE =
 const OTHER_PAGE =
   'По этому адресу уже другая страница: ту, о которой вы решали, перенесли или удалили. Обновите список страниц'
 
-/** id страницы, которую человек видел по этому адресу */
-const RemoveQuery = z.strictObject({ page: Uuid().optional() })
+const planChanged = () => {
+  const message = 'Список адресов изменился. Проверьте его и подтвердите ещё раз'
+  return conflict(message, [{ path: 'planVersion', message }])
+}
 
 /** Раздел в запросе предпросмотра переноса: нет параметра — верхний уровень */
 const MoveQuery = z.strictObject({ parent: ExistingPageSlug.optional(), segment: PageSegment })
@@ -335,7 +340,7 @@ export function sitesRoutes({
           const { parent = null, segment } = c.req.valid('query')
           const result = await previewMove(db, siteId, slug, { parent, segment })
           if (result.kind === 'problem') return moveRefusal(c, result.problem)
-          return c.json({ moves: result.moves }, 200)
+          return c.json({ moves: result.moves, planVersion: result.planVersion }, 200)
         },
       )
       .get(
@@ -346,7 +351,7 @@ export function sitesRoutes({
           const { siteId, slug } = c.req.valid('param')
           const result = await previewRemoval(db, siteId, slug)
           if (result.kind === 'problem') return moveRefusal(c, result.problem)
-          return c.json({ moves: result.moves }, 200)
+          return c.json({ moves: result.moves, planVersion: result.planVersion }, 200)
         },
       )
 
@@ -361,6 +366,7 @@ export function sitesRoutes({
           const { siteId, slug } = c.req.valid('param')
           const result = await movePage(db, siteId, slug, c.req.valid('json'), { siteUrl, learn })
           if (result.kind === 'problem') return moveRefusal(c, result.problem)
+          if (result.kind === 'plan-changed') return c.json(planChanged(), 409)
           if (result.kind === 'changed') return c.json(draftChanged(PAGE_CHANGED), 409)
           if (result.rebuild) await rebuild(siteId)
           return c.json({ page: result.page, moves: result.moves }, 200)
@@ -373,12 +379,15 @@ export function sitesRoutes({
         validate('param', PageParams),
         site('page.delete'),
         // ?page= — id страницы, о которой спросили человека: её адрес могла занять вложенная
-        optionalQuery(RemoveQuery),
+        optionalQuery(PageRemovalQuery),
         async (c) => {
           const { siteId, slug } = c.req.valid('param')
           if (slug === MAIN_PAGE_SLUG) {
             return c.json(conflict('Главную страницу удалить нельзя'), 409)
           }
+          const { page, planVersion } = c.req.valid('query')
+          if (!page)
+            return c.json(conflict('Чтобы удалить страницу, обновите страницу админки'), 409)
           // Подъём вложенных — тот же перенос: адреса на сайте меняются сразу, поэтому и право нужно
           // то же. Иначе токен без публикации менял бы адреса страниц удалением раздела
           const moveRefused = refusalOf(c.var.actor, c.var.siteRole, 'page.move')
@@ -387,8 +396,10 @@ export function sitesRoutes({
             learn,
             learnEnabled,
             canMove: moveRefused === undefined,
-            page: c.req.valid('query').page,
+            page,
+            planVersion,
           })
+          if (removed.kind === 'plan-changed') return c.json(planChanged(), 409)
           if (removed.kind === 'changed') return c.json(draftChanged(OTHER_PAGE), 409)
           if (removed.kind === 'used') return c.json(removed.uses, 409)
           if (removed.kind === 'move-refused') {
@@ -430,10 +441,20 @@ export function sitesRoutes({
             const custom = await checkPageCustomBlocks(db, siteId, draft.data)
             if (custom.issues.length > 0) return c.json(customBlocksConflict(custom.issues), 409)
             const types = await recordTypesOf(db, siteId)
-            const problems = [
-              ...recordListIssues(draft.data.blocks, new Set(types.map(({ key }) => key))),
-              ...formAnchorIssues(draft.data.blocks),
-            ]
+            const problems = recordListIssues(
+              draft.data.blocks,
+              new Set(types.map(({ key }) => key)),
+            )
+            const { blocks } = draft.data
+            if (
+              !problems.length &&
+              !found.recordTypeId &&
+              blocks.some((block) => !block.hidden && block.type === 'record-list')
+            ) {
+              const index = recordIndex(await publishedRecords(db, siteId, [blocks]))
+              const issue = recordListSizeIssue(blocks, index)
+              if (issue) problems.push(issue)
+            }
             const [first] = problems
             if (first) {
               const issues = problems.map(({ path, message }) => ({
@@ -444,7 +465,19 @@ export function sitesRoutes({
             }
           }
           // Версия сверяется ещё раз в самой публикации: черновик могли сохранить между запросами
-          const page = await repo.publish(siteId, slug, c.var.actor, updatedAt, seen)
+          const page = await repo
+            .publish(siteId, slug, c.var.actor, updatedAt, seen)
+            .catch((error: unknown) => {
+              if (error instanceof FormAnchorConflict) return error
+              throw error
+            })
+          if (page instanceof FormAnchorConflict) {
+            const issues = page.issues.map(({ path, message }) => ({
+              path: ['content', ...path].join('.'),
+              message,
+            }))
+            return c.json(conflict(`Страницу не опубликовать. ${page.message}`, issues), 409)
+          }
           if (!page && (updatedAt !== undefined || seen !== undefined)) {
             return c.json(draftChanged(PAGE_CHANGED), 409)
           }

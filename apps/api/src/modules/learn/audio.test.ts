@@ -408,3 +408,72 @@ it('отключение компьютера завершает ждущий з
   expect((await first.disconnect()).status).toBe(204)
   expect(await next).toEqual(taken)
 })
+
+it('загрузка после отключения компьютера оставляет фразу и бронь новому исполнителю', async () => {
+  expect((await putJson(`${path}/settings`, admin, { ...profile, speed: 1.15 })).status).toBe(200)
+  const connect = async (name: string) => {
+    const { id, token } = await tokensRepo(api.db).create({
+      siteId: api.demoSiteId,
+      learnAudio: true,
+      name,
+    })
+    const headers = { authorization: `Bearer ${token}` }
+    return {
+      id,
+      headers,
+      async queue() {
+        const response = await api.app.request(`${path}/queue?limit=25`, { headers })
+        const { items } = (await response.json()) as { items: { key: string; text: string }[] }
+        return items.find((item) => item.text === openText)?.key
+      },
+    }
+  }
+  const first = await connect('Первый')
+  const second = await connect('Второй')
+  const key = await first.queue()
+  if (!key) throw new Error('Нет фразы')
+  const upload = (headers: Record<string, string>, body: RequestInit['body']) => {
+    const options = {
+      method: 'PUT',
+      headers: { ...headers, 'Content-Type': 'audio/mpeg' },
+      body,
+      duplex: 'half' as const,
+    }
+    return api.app.request(`${path}/${key}`, options)
+  }
+  const started = Promise.withResolvers<void>()
+  const finish = Promise.withResolvers<void>()
+  const slow = upload(
+    first.headers,
+    new ReadableStream<Uint8Array>(
+      {
+        async pull(controller) {
+          started.resolve()
+          await finish.promise
+          controller.enqueue(mp3(20))
+          controller.close()
+        },
+      },
+      { highWaterMark: 0 },
+    ),
+  )
+  await started.promise
+  expect(
+    (await api.app.request(`${path}/computers/${first.id}`, { method: 'DELETE', headers: admin }))
+      .status,
+  ).toBe(204)
+  expect(await second.queue()).toBe(key)
+  finish.resolve()
+  expect((await slow).status).toBe(401)
+  const saved = () =>
+    api.db
+      .select({ by: learnAudio.uploadedByToken })
+      .from(learnAudio)
+      .where(eq(learnAudio.key, key))
+  expect(await saved()).toEqual([])
+  const third = await connect('Третий')
+  expect((await upload(third.headers, mp3(20))).status).toBe(409)
+  expect(await third.queue()).toBeUndefined()
+  expect((await upload(second.headers, mp3(21))).status).toBe(204)
+  expect(await saved()).toEqual([{ by: second.id }])
+})

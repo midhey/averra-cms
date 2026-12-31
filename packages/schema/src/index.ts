@@ -449,6 +449,7 @@ export {
   type PageMovePlan,
   type PageMoveProblem,
   PageMoveTarget,
+  PageRemovalQuery,
   type PlannedPageMove,
   pageAncestors,
   pageCrumbs,

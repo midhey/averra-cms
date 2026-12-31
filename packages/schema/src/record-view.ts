@@ -316,6 +316,40 @@ function firstExcept(found: readonly SiteRecord[], id: string | undefined, limit
   return kept
 }
 
+/**
+ * Страница и текст поиска собираются в строку целиком. До вывода HTML считаем текст карточек
+ * (включая раскрытые связи) с запасом на разметку каждой, оставляя место для экранирования.
+ */
+export function recordListSizeIssue(
+  blocks: PageContent['blocks'],
+  index: RecordIndex,
+  current?: SiteRecord,
+) {
+  let remaining = 16 * 1024 * 1024
+  for (const [position, block] of blocks.entries()) {
+    if (block.hidden || block.type !== 'record-list') continue
+    const props = block.props as RecordListProps
+    const list = listedRecords(props, index, current)
+    for (const record of list?.records ?? []) {
+      const card = recordCard(record, index, props.hiddenFields)
+      remaining -=
+        1024 +
+        card.title.length +
+        card.text.length +
+        card.highlight.length +
+        card.meta.length +
+        (card.photo?.alt.length ?? 0)
+      if (remaining < 0)
+        return {
+          path: ['blocks', position, 'props', 'limit'],
+          message:
+            'На странице слишком много данных в списках записей. Уменьшите «Сколько» или скройте часть полей карточек',
+        }
+    }
+  }
+  return undefined
+}
+
 /** Что показать в блоке «Список записей» (listedRecords). null — показывать нечего, блока нет */
 export function recordListView(
   props: RecordListProps,
@@ -393,11 +427,18 @@ export function recordFieldViews(
   props: RecordFieldsProps,
   record: SiteRecord,
   index: RecordIndex,
+  heroShown = false,
+  shown: (image: Image) => boolean = () => true,
 ): RecordFieldView[] {
-  const fields = new Map(index.types.get(record.type)?.fields.map((field) => [field.name, field]))
+  const own = index.types.get(record.type)?.fields ?? []
+  const cover = heroShown ? photoField(own)?.name : undefined
+  const fields = new Map(own.map((field) => [field.name, field]))
   return props.items.flatMap(({ field: name, title }) => {
     const field = fields.get(name)
     const value = field && fieldValue(field, record.values[name], index)
+    // Единственное фото уже стоит в начале страницы: вместе с повтором уходит заголовок.
+    if (value?.kind === 'images' && value.images.filter(shown).length <= (name === cover ? 1 : 0))
+      return []
     return field && value ? [{ name, title: title?.trim() || field.label, value }] : []
   })
 }

@@ -7,7 +7,6 @@ import {
   PageSegment,
   type PageTemplate,
   pageSlugParam,
-  planPageRemoval,
 } from '@averra/schema'
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { Link, useLocation, useNavigate } from '@tanstack/react-router'
@@ -75,16 +74,20 @@ function SitePages({ siteId }: { siteId: string }) {
   const query = search.trim()
 
   const remove = useMutation({
-    mutationFn: async ({ id, slug }: { id: string; slug: string; title: string }) => {
+    mutationFn: async ({
+      id,
+      slug,
+      planVersion,
+    }: PageRow & { planVersion: string; moves: readonly PageMove[] }) => {
       const res = await api.sites[':siteId'].pages[':slug'].$delete({
         param: { siteId, slug: pageSlugParam(slug) },
-        query: { page: id },
+        query: { page: id, planVersion },
       })
       if (res.status !== 204) throw await apiRequestError(res)
     },
-    onSuccess: async (_, { slug, title }) => {
-      const lifted = planPageRemoval(pages, slug)
-      if (lifted.ok) followMoves(lifted.moves)
+    onSuccess: async (_, { slug, title, moves }) => {
+      setDialog(undefined)
+      followMoves(moves)
       queryClient.removeQueries({ queryKey: queryKeys.page(siteId, slug) })
       // Вложенные страницы поднялись на уровень выше, и ссылки на них сменились в шапке, подвале и
       // настройках; опубликованная ушла с сайта, и он пересобирается: сбрасываем всё про сайт
@@ -95,6 +98,18 @@ function SitePages({ siteId }: { siteId: string }) {
       headingRef.current?.focus()
     },
     onError: async (error, { title }) => {
+      if (
+        error instanceof ApiRequestError &&
+        error.issues.some((issue) => issue.path === 'planVersion')
+      ) {
+        // Окно покажет новый список адресов, а таблица под ним — страницы, из-за которых он сменился
+        await Promise.all([
+          removal.refetch(),
+          queryClient.invalidateQueries({ queryKey: queryKeys.pages(siteId) }),
+        ])
+        return
+      }
+      setDialog(undefined)
       setNotice({ kind: 'error', text: `Не удалось удалить «${title}»: ${messageOf(error)}` })
       // Отказать могли потому, что страницы поменяли в другом месте: показываем нынешние
       await queryClient.invalidateQueries({ queryKey: queryKeys.pages(siteId) })
@@ -173,7 +188,10 @@ function SitePages({ siteId }: { siteId: string }) {
           size={iconSize}
           loading={remove.isPending && remove.variables?.slug === page.slug}
           aria-disabled={remove.isPending || undefined}
-          onClick={() => setDialog({ kind: 'remove', page })}
+          onClick={() => {
+            remove.reset()
+            setDialog({ kind: 'remove', page })
+          }}
         />
       </span>
     )
@@ -277,11 +295,17 @@ function SitePages({ siteId }: { siteId: string }) {
           pages={pages}
           recordType={recordTypes?.find(({ section }) => section?.slug === dialog.page.slug)}
           checked={removal.error ? { problem: messageOf(removal.error) } : removal.data}
-          onClose={() => setDialog(undefined)}
-          onRemove={() => {
+          pending={remove.isPending}
+          warning={remove.isError ? messageOf(remove.error) : undefined}
+          onClose={() => {
+            if (remove.isPending) return
+            remove.reset()
             setDialog(undefined)
+          }}
+          onRemove={() => {
+            if (!removal.data || remove.isPending) return
             setNotice(undefined)
-            remove.mutate(dialog.page)
+            remove.mutate({ ...dialog.page, ...removal.data })
           }}
         />
       )}

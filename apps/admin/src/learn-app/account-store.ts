@@ -8,13 +8,11 @@ import {
   Uuid,
 } from '@averra/schema'
 import { z } from 'zod'
-import type { StudentState } from './state-schema'
+import { StudentState } from './state-schema'
 import {
   anonymousBatches,
   batchRecords,
   emptySnapshot,
-  fileAfter,
-  fileAsAddition,
   hasProgress,
   learnBatches,
 } from './sync-batches'
@@ -24,6 +22,7 @@ type AnonymousStore = {
   getSnapshot(): { state: StudentState; volatile: boolean }
   update(change: (state: StudentState) => StudentState): void
 }
+const FileCounters = StudentState.pick({ xp: true, activity: true })
 const QueueEntry = z.array(LearnSyncBatch)
 const Unsaved = z.int().nonnegative()
 const localSession = 'averra-learn:session'
@@ -210,7 +209,14 @@ export function createAccountStore(storage: () => LocalStorage, anonymous: Anony
     const fromFile = get(guestImportedKey) !== null
     const stamp = now()
     const answered = `${queuePrefix(id)}${stamp}:${migrationMark()}`
-    const batches = confirmed ? anonymousBatches(guest, remote, stamp, fromFile) : []
+    // У старой отметки «1» нет исходных счётчиков, весь гостевой прогресс считаем снимком.
+    const counters = fromFile ? read(guestImportedKey, FileCounters) : undefined
+    const base = counters ? { ...guest, ...counters } : guest
+    const batches = confirmed ? anonymousBatches(base, remote, stamp, fromFile) : []
+    if (confirmed && counters)
+      batches.push(
+        ...learnBatches(base, guest, stamp).map((batch) => ({ ...batch, imported: true as const })),
+      )
     const saved = put(answered, JSON.stringify(batches))
     // Отметка и пакеты сохраняются одной записью до очистки гостевого прогресса.
     if (confirmed && saved) clearGuest()
@@ -294,23 +300,23 @@ export function createAccountStore(storage: () => LocalStorage, anonymous: Anony
       addUnsaved(id, Math.max(1, batchRecords([batch])))
       refresh()
     },
-    /**
-     * Переносит пакет в конец очереди. Пакеты — приращения, которые сервер сводит независимо от
-     * порядка (максимум балла, сумма опыта, последняя правка карточки), поэтому сбойный пакет не
-     * должен держать остальные. Счётчики файла от порядка зависят: их поправляет fileAfter
-     */
+    /** Суммы можно переставлять друг с другом, но не с максимумом из файла. */
     defer(id: string, key: string, batch: LearnSyncBatch) {
-      if (get(localSession) !== id || !dequeue(id, key, batch)) return
-      const moved = fileAfter(
-        batch,
-        queued(id).map((entry) => entry.batch),
+      if (get(localSession) !== id) return
+      const counters = (part: LearnSyncBatch) =>
+        Boolean(part.stats?.xp || part.stats?.activity?.length)
+      if (
+        counters(batch) &&
+        queued(id).some(
+          ({ batch: other }) =>
+            counters(other) && (other.imported === 'file') !== (batch.imported === 'file'),
+        )
       )
-      put(`${queuePrefix(id)}${now()}:${batch.id}`, JSON.stringify([moved]))
+        return false
+      if (!dequeue(id, key, batch)) return
+      put(`${queuePrefix(id)}${now()}:${batch.id}`, JSON.stringify([batch]))
       refresh()
-    },
-    /** Сервер прежней версии (после отката) не знает переноса файла: пакет уходит прибавкой */
-    resendAsAddition(id: string, key: string, batch: LearnSyncBatch) {
-      replace(id, key, batch, [fileAsAddition(batch, readRemote(id) ?? emptySnapshot())])
+      return true
     },
     dismissUnsaved(id: string) {
       put(unsavedKey(id), null)
@@ -319,7 +325,7 @@ export function createAccountStore(storage: () => LocalStorage, anonymous: Anony
     /** Гость заменяет прогресс файлом: при объединении с аккаунтом файл считается снимком */
     importGuest(state: StudentState) {
       anonymous.update(() => state)
-      put(guestImportedKey, '1')
+      put(guestImportedKey, JSON.stringify({ xp: state.xp, activity: state.activity }))
       refresh()
     },
     replace,

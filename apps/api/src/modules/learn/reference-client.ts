@@ -168,7 +168,7 @@ export const referenceClientScript = String.raw`
   // кабинета (apps/admin/src/ui/SelectMenu.tsx). Select остаётся источником значения и фокуса
   function selectMenu(wrapper) {
     const select = wrapper.querySelector('select')
-    const media = matchMedia('(pointer: fine) and (width >= 40rem)')
+    const media = matchMedia('(pointer: fine) and (min-width: 40rem)')
     const trigger = document.createElement('span')
     trigger.dataset.part = 'trigger'
     trigger.setAttribute('aria-hidden', 'true')

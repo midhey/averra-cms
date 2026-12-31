@@ -277,7 +277,10 @@ it('переспрашивает, если публикация заберёт �
   const message = 'Юниты уходят из купленных модулей: «Семья» — из модуля «A1»'
   const refuse = () =>
     fetch.mockImplementationOnce(async () =>
-      Response.json({ error: { code: PAID_ACCESS_CODE, message } }, { status: 409 }),
+      Response.json(
+        { salesVersion: 'sales-v1', error: { code: PAID_ACCESS_CODE, message } },
+        { status: 409 },
+      ),
     )
   const bodies = () =>
     fetch.mock.calls
@@ -308,17 +311,22 @@ it('переспрашивает, если публикация заберёт �
   expect(await screen.findByText('Изменения сохранены.')).toBeTruthy()
   const [, asked, confirmed] = bodies()
   expect(asked).not.toHaveProperty('paid')
-  expect(confirmed).toEqual({ ...asked, paid: 'confirm' })
+  expect(confirmed).toEqual({ ...asked, paid: 'confirm', salesVersion: 'sales-v1' })
 })
 
 it('перед удалением юнита называет покупателей его модуля', async () => {
   const { fetch } = await outline()
   fetch.mockImplementationOnce(async () =>
-    Response.json({ paidGrants: 0, moduleGrants: 2, products: 0 }),
+    Response.json({ version: 'sales-v2', paidGrants: 0, moduleGrants: 2, products: 0 }),
   )
   fireEvent.click(screen.getByRole('button', { name: 'Действия с юнитом «Правило»' }))
   fireEvent.click(screen.getByRole('button', { name: 'Удалить юнит' }))
   const confirm = await screen.findByRole('alertdialog')
   expect(within(confirm).getByText(/к его модулю: 2/)).toBeTruthy()
-  expect(within(confirm).getByRole('button', { name: 'Удалить, несмотря на оплаты' })).toBeTruthy()
+  fireEvent.click(within(confirm).getByRole('button', { name: 'Удалить, несмотря на оплаты' }))
+  await waitFor(() =>
+    expect(
+      fetch.mock.calls.some(([url]) => String(url).includes('paid=confirm&salesVersion=sales-v2')),
+    ).toBe(true),
+  )
 })

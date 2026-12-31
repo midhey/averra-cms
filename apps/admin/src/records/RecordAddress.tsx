@@ -21,6 +21,7 @@ type RecordAddressProps = {
   canMove: boolean
   /** Идёт сохранение или публикация: версия записи вот-вот сменится */
   busy: boolean
+  onMoving: (moving: boolean) => void
   /** Версия черновика на экране */
   version: () => string
   onMoved: (record: RecordView) => void
@@ -36,12 +37,14 @@ export function RecordAddress({
   onSlugChange,
   canMove,
   busy,
+  onMoving,
   version,
   onMoved,
   onConflict,
 }: RecordAddressProps) {
   const queryClient = useQueryClient()
   const formId = useId()
+  const formRef = useRef<HTMLFormElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const [error, setError] = useState<string>()
   const [failure, setFailure] = useState<string>()
@@ -68,12 +71,13 @@ export function RecordAddress({
       setError(parsed.error.issues[0]?.message)
       return input.current?.focus()
     }
+    onMoving(true)
     try {
       const { record: moved } = await move.mutateAsync(parsed.data)
       onMoved(moved)
       setDone(true)
       // Кнопка уходит вместе с правкой: фокус остаётся в карточке
-      input.current?.focus()
+      if (formRef.current?.contains(document.activeElement)) input.current?.focus()
       // Ссылки на запись в страницах, меню и документах API поправил сам
       await queryClient.invalidateQueries({ queryKey: queryKeys.site(siteId) })
     } catch (reason) {
@@ -84,13 +88,21 @@ export function RecordAddress({
           : undefined
       if (issue) setError(issue.message)
       else setFailure(`Не удалось сменить адрес: ${messageOf(reason)}`)
-      input.current?.focus()
+      if (formRef.current?.contains(document.activeElement)) input.current?.focus()
+    } finally {
+      onMoving(false)
     }
   }
 
   return (
     <Section title="Адрес" panel>
-      <form id={formId} className={styles.form} onSubmit={(event) => void submit(event)} noValidate>
+      <form
+        ref={formRef}
+        id={formId}
+        className={styles.form}
+        onSubmit={(event) => void submit(event)}
+        noValidate
+      >
         <TextInput
           ref={input}
           label="Адрес записи"

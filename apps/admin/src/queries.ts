@@ -1,5 +1,5 @@
 import { type LeadStatus, type MailTemplateText, pageSlugParam } from '@averra/schema'
-import { type Query, type QueryClient, queryOptions } from '@tanstack/react-query'
+import { MutationCache, type Query, type QueryClient, queryOptions } from '@tanstack/react-query'
 import { api } from './api'
 import { ApiRequestError, apiRequestError } from './errors'
 
@@ -350,6 +350,7 @@ export const buildQuery = (siteId: string) =>
 export const membersQuery = (siteId: string) =>
   queryOptions({
     queryKey: queryKeys.members(siteId),
+    meta: personalData,
     queryFn: async () => {
       const res = await api.sites[':siteId'].members.$get({ param: { siteId } })
       if (res.status !== 200) throw await apiRequestError(res)
@@ -375,6 +376,7 @@ export const sessionsQuery = () =>
 export const invitationsQuery = (siteId: string) =>
   queryOptions({
     queryKey: queryKeys.invitations(siteId),
+    meta: personalData,
     queryFn: async () => {
       const res = await api.sites[':siteId'].invitations.$get({ param: { siteId } })
       if (res.status !== 200) throw await apiRequestError(res)
@@ -421,6 +423,7 @@ export const leadSummaryQuery = (siteId: string, days: '7' | '30' | '90') =>
 export const recentLeadsQuery = (siteId: string) =>
   queryOptions({
     queryKey: queryKeys.recentLeads(siteId),
+    meta: personalData,
     queryFn: async () => {
       const res = await api.sites[':siteId'].leads.recent.$get({ param: { siteId }, query: {} })
       if (res.status !== 200) throw await apiRequestError(res)
@@ -444,6 +447,7 @@ export const leadQuery = (siteId: string, leadId: string) =>
 export const leadSettingsQuery = (siteId: string) =>
   queryOptions({
     queryKey: queryKeys.leadSettings(siteId),
+    meta: personalData,
     queryFn: async () => {
       const res = await api.sites[':siteId'].leads.settings.$get({ param: { siteId } })
       if (res.status !== 200) throw await apiRequestError(res)
@@ -551,6 +555,7 @@ export const statusQuery = () =>
 export const tokensQuery = () =>
   queryOptions({
     queryKey: queryKeys.tokens,
+    meta: personalData,
     queryFn: async () => {
       const res = await api.tokens.$get()
       if (res.status !== 200) throw await apiRequestError(res)
@@ -567,6 +572,7 @@ export const tokensQuery = () =>
 export const notificationsQuery = () =>
   queryOptions({
     queryKey: queryKeys.notifications,
+    meta: personalData,
     queryFn: async () => {
       const res = await api.notifications.$get()
       if (res.status !== 200) throw await apiRequestError(res)
@@ -578,6 +584,7 @@ export const notificationsQuery = () =>
 export const notificationOutboxQuery = () =>
   queryOptions({
     queryKey: queryKeys.notificationOutbox,
+    meta: personalData,
     queryFn: async () => {
       const res = await api.notifications.outbox.$get()
       if (res.status !== 200) throw await apiRequestError(res)
@@ -592,6 +599,7 @@ export const notificationOutboxQuery = () =>
 export const siteNotificationsQuery = (siteId: string) =>
   queryOptions({
     queryKey: queryKeys.siteNotifications(siteId),
+    meta: personalData,
     queryFn: async () => {
       const res = await api.sites[':siteId'].notifications.$get({ param: { siteId } })
       if (res.status !== 200) throw await apiRequestError(res)
@@ -670,6 +678,29 @@ export function forgetForbidden(error: unknown, query: Query<unknown, unknown, u
  */
 export const personalData = { personal: true }
 
+// Не ждём ответа о новых правах: он тоже может задержаться. resetQueries отменяет
+// начатые со старыми правами чтения и заново запрашивает только открытые данные.
+function resetAccess(client: QueryClient) {
+  void client.resetQueries({
+    predicate: ({ meta, queryKey }) =>
+      meta === personalData || queryKey[0] === 'mail' || queryKey[0] === 'status',
+  })
+  void client.resetQueries({ queryKey: queryKeys.me, exact: true })
+}
+
+export function adminMutations(onError: (error: unknown) => void) {
+  return new MutationCache({
+    onError(error, _variables, _result, _mutation, { client }) {
+      onError(error)
+      if (!(error instanceof ApiRequestError) || error.status !== 403) return
+      resetAccess(client)
+      void client.invalidateQueries({
+        predicate: ({ queryKey }) => queryKey[0] === 'sites' && queryKey.length === 2,
+      })
+    },
+  })
+}
+
 /**
  * Роль на сайте сменилась: загруженное с прежними правами — не для новой. Открытый экран
  * перечитывается, остальное загрузится заново, когда понадобится
@@ -677,8 +708,8 @@ export const personalData = { personal: true }
 export async function switchSiteRole(queryClient: QueryClient, siteId: string) {
   const queryKey = queryKeys.site(siteId)
   queryClient.removeQueries({ queryKey, type: 'inactive' })
-  void queryClient.resetQueries({ queryKey, predicate: ({ meta }) => meta === personalData })
-  await queryClient.invalidateQueries({ queryKey: queryKeys.site(siteId) })
+  resetAccess(queryClient)
+  await queryClient.invalidateQueries({ queryKey, predicate: ({ meta }) => meta !== personalData })
 }
 
 export const mailTemplatesQuery = (siteId?: string) =>
@@ -722,8 +753,7 @@ export async function changeMailTemplate(
   if (action === 'discard') {
     const res = await endpoint.draft.$delete(versioned)
     if (res.status !== 200) throw await apiRequestError(res)
-    const { version, published } = await res.json()
-    return { version, published }
+    return res.json()
   }
   const res =
     action === 'draft'

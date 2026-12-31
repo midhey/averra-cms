@@ -1,6 +1,7 @@
 import { defaultHeader } from '@averra/schema'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import { recordMoves } from '../../db/schema'
+import { whileWaiting } from '../../db/testing/while-waiting'
 import { recordsApi } from './testing'
 
 // Прежние адреса записей, которые уходили с сайта и возвращались, и всё, что держится за адрес:
@@ -143,10 +144,27 @@ it('настройки типа из старой вкладки не возвр
   expect((await api.read(id)).address).toBe('catalog/uslugi/remont')
 })
 
+it('сохранение типа не переносит записи на заменённую страницу раздела', async () => {
+  await api.services()
+  const { id } = await add('uslugi', 'remont')
+  await savePage('catalog')
+  const { updatedAt } = await api.readType('uslugi')
+  const target = await ok<{ id: string }>(await send('GET', pageUrl('catalog')))
+  await ok(await send('GET', `${base}/record-types/uslugi/move?section=catalog`))
+  await ok(await send('POST', `${pageUrl('catalog')}/move`, { parent: null, segment: 'archive' }))
+  await savePage('catalog', { publish: false })
+  for (const sectionPage of [undefined, target.id]) {
+    const res = await saveType('uslugi', { section: 'catalog', sectionPage, updatedAt })
+    expect(res.status).toBe(409)
+  }
+  expect((await api.readType('uslugi')).section?.slug).toBe('uslugi')
+  expect(await read(id)).toMatchObject({ address: 'uslugi/remont', pageGaps: [] })
+})
+
 it('пустой раздел удалили: настройки из старой вкладки не берут разделом другую страницу', async () => {
   await api.services()
   const opened = await api.readType('uslugi')
-  await ok(await send('DELETE', pageUrl('uslugi')), 204)
+  await ok(await api.removePage('uslugi'), 204)
   await savePage('uslugi', { title: 'Другая страница' })
   await add('uslugi', 'remont')
   const { updatedAt } = opened
@@ -154,6 +172,36 @@ it('пустой раздел удалили: настройки из старо
   expect(await api.refusal(stale)).toMatchObject({ status: 409, code: 'draft_changed' })
   expect((await api.readType('uslugi')).section).toBeNull()
 })
+
+it.each([{ section: null }, { ownPages: false }])(
+  'первая публикация раздела сохраняет документ формы при правке типа %j',
+  async (change) => {
+    await type({ preset: 'services' })
+    await publishPage('-uslugi')
+    const { id } = await add('uslugi', 'rules')
+    const form = {
+      id: 'lead',
+      type: 'form',
+      props: {
+        title: 'Заявка',
+        fields: [{ name: 'phone', type: 'phone', label: 'Телефон', required: true }],
+        policyUrl: '/uslugi/rules/',
+      },
+    }
+    await savePage('uslugi', { blocks: [form], publish: false })
+    const race = whileWaiting(api.db, /from "record_types" inner join/, (query) =>
+      query(
+        'update pages set published = draft, published_title = title, published_at = now() where site_id = $1 and slug = $2',
+        [api.demoSiteId, 'uslugi'],
+      ),
+    )
+    const res = await saveType('uslugi', change)
+    expect(race.committed()).toBe(true)
+    expect(res.status).toBe(409)
+    expect((await refusal(res)).message).toContain('Заявка')
+    expect((await read(id)).pageGaps).toEqual([])
+  },
+)
 
 it('пустой раздел не уезжает туда, где для записей нет места', async () => {
   await api.services()
@@ -166,6 +214,28 @@ it('пустой раздел не уезжает туда, где для зап
   expect((await api.refusal(preview)).message).toBe(refused.message)
   await ok(await moveTo('a/b'))
   expect((await add('uslugi', 'remont')).address).toBe('a/b/uslugi/remont')
+})
+
+it('перенос меняет версию записи с исправленной ссылкой', async () => {
+  const { type } = await api.services()
+  await savePage('sale')
+  await ok(
+    await saveType('uslugi', {
+      fields: [...type.fields, { type: 'link', name: 'link', label: 'Ссылка' }],
+    }),
+  )
+  const opened = await add('uslugi', 'remont', {
+    publish: false,
+    values: { link: { label: 'Подробнее', href: '/sale/' } },
+  })
+  await ok(await send('POST', `${pageUrl('sale')}/move`, { parent: null, segment: 'offers' }))
+  const stale = await send('PUT', `${base}/records/${opened.id}`, {
+    title: 'Работы',
+    content: opened.content,
+    updatedAt: opened.updatedAt,
+  })
+  expect(stale.status).toBe(409)
+  expect((await read(opened.id)).content.values.link).toMatchObject({ href: '/offers/' })
 })
 
 it('два переноса одной записи из двух вкладок: второй не затирает первый', async () => {

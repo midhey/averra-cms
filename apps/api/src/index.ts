@@ -28,6 +28,7 @@ import { startMailWorker } from './mail/worker'
 import { diskStorage } from './media/disk-storage'
 import { sharpIcons } from './media/sharp-favicon'
 import { sharpProcessor } from './media/sharp-processor'
+import { mediaKey } from './media/storage'
 import { deriveAccountSecret } from './modules/accounts/auth'
 import { createCabinet } from './modules/cabinet/service'
 import { invitationsRepo } from './modules/invitations/repo'
@@ -40,6 +41,7 @@ import { startRefundWatch } from './modules/learn/refund-watch'
 import { createLearnAuth, learnAccountAddon } from './modules/learn/student-auth'
 import { restoreRecordTemplates } from './modules/records/types-repo'
 import type { SearchSource } from './modules/search/routes'
+import { findMediaFiles } from './modules/shared/media-library'
 import { sitesRepo } from './modules/sites/repo'
 import { collectStatus } from './modules/status/service'
 import { cleanupSessions } from './modules/users/repo'
@@ -262,6 +264,8 @@ for (const line of siteLines) console.log(line)
 
 // Публикация на сервере: после «Опубликовать» API собирает сайт отдельным процессом
 // Astro в новую папку релиза в PUBLISH_DIR и подменяет ею текущую. Без PUBLISH_DIR — выключена
+const icons = sharpIcons()
+const ogCards = sharpOgCards()
 const publishDir = config.PUBLISH_DIR
 const publishQueue = publishDir
   ? createPublishQueue({
@@ -274,6 +278,15 @@ const publishQueue = publishDir
         publishDir,
         keepReleases: config.PUBLISH_KEEP_RELEASES,
         storage,
+        images: {
+          card: ogCards.published,
+          icon: ({ siteId, ...key }) =>
+            icons(key, async () => {
+              const files = await findMediaFiles(db, key.mediaId)
+              if (!files || files.siteId !== siteId) return undefined
+              return storage.get(mediaKey(siteId, files.id, files.originalFile))
+            }),
+        },
         log: console.log,
         render: rendererProcess({
           rendererDir: config.RENDERER_DIR ?? defaultRendererDir(),
@@ -407,8 +420,8 @@ export function serveApi(
     log: console.log,
     storage,
     images: sharpProcessor(),
-    icons: sharpIcons(),
-    ogCards: sharpOgCards(),
+    icons,
+    ogCards,
     mediaMaxBytes: config.MEDIA_MAX_BYTES,
     mail: mailDeps,
     notifications,

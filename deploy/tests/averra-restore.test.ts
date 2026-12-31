@@ -1,10 +1,12 @@
 import {
+  cpSync,
   existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
   renameSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { join } from 'node:path'
@@ -164,8 +166,11 @@ describe('восстановление', () => {
       keptDatabase: null,
       error: 'API не поднялся на восстановленной базе — прежние база и медиатека на месте',
     })
-    // Медиатека — прежняя, служебных папок нет; прежний API собрал сайт из неё
-    expect(srv.media()).toEqual(['site/after-backup.jpg'])
+    // Медиатека — прежняя, файлы бэкапа отложены; прежний API собрал сайт из неё
+    expect(srv.media()).toEqual([
+      expect.stringMatching(/^\.averra-before-restore-\d{8}-\d{6}\/site\/original\.jpg$/),
+      'site/after-backup.jpg',
+    ])
     expect(srv.builds().at(-1)).toBe('build 0.6.0: site/after-backup.jpg ')
     // Медиатека и сайты возвращаются, пока API остановлен
     const steps = srv.calls()
@@ -186,7 +191,11 @@ describe('восстановление', () => {
     expect(run.output).not.toContain('Готово')
     // Прежние база и медиатека на месте, служебной папки .averra-before-restore нет, API запущен
     expect(srv.migrations()).toBe('17')
-    expect(srv.media()).toEqual(['site/after-backup.jpg', 'site/original.jpg'])
+    expect(srv.media()).toEqual([
+      expect.stringMatching(/^\.averra-before-restore-\d{8}-\d{6}\/site\/original\.jpg$/),
+      'site/after-backup.jpg',
+      'site/original.jpg',
+    ])
     expect(existsSync(join(srv.fake, 'db-averra_before_restore'))).toBe(false)
     expect(srv.running()).toBe('0.6.0')
     // Ничего не мешает повторить восстановление
@@ -555,4 +564,85 @@ describe('восстановление', () => {
     expect(run.status, run.output).toBe(0)
     expect(run.stdout).toContain('в порядке')
   })
+})
+
+it.each([true, false])(
+  '--from-s3 проверяет скачанное и сохраняет отличающуюся копию, местные суммы есть %s',
+  (hasSums) => {
+    const srv = server({
+      env: [
+        'BACKUP_S3_BUCKET=studio',
+        'BACKUP_S3_ACCESS_KEY_ID=ключ',
+        'BACKUP_S3_SECRET_ACCESS_KEY=секрет',
+      ],
+    })
+    expect(srv.run(['backup']).status).toBe(0)
+    const [name = ''] = srv.backups()
+    const local = join(srv.dir, 'backups', name)
+    const remote = join(srv.fake, 'remote', name)
+    cpSync(local, remote, { recursive: true })
+    const dump = join(remote, 'db.dump')
+    writeFileSync(join(local, 'db.dump'), 'локальная')
+    if (hasSums) writeFileSync(join(local, 'SHA256SUMS'), 'другие суммы')
+    else rmSync(join(local, 'SHA256SUMS'))
+    writeFileSync(dump, 'повреждённая')
+    const args = ['restore', '--from-s3', name, '--yes']
+    expect(srv.run(args).status).toBe(1)
+    expect(readFileSync(join(local, 'db.dump'), 'utf8')).toBe('локальная')
+    writeFileSync(dump, 'DUMP 15\n')
+    writeFileSync(join(srv.fake, 'db-averra'), '17\n')
+    const run = srv.run(args)
+    expect(run.status, run.output).toBe(0)
+    expect(srv.calls().filter((line) => line.includes(' copy averra:'))).toHaveLength(2)
+    expect(srv.migrations()).toBe('15')
+    expect(
+      srv
+        .backups()
+        .filter((n) => n !== name)
+        .map((n) => readFileSync(join(srv.dir, 'backups', n, 'db.dump'), 'utf8')),
+    ).toContain('локальная')
+  },
+)
+
+it('--from-s3 повторно заменяет копию с теми же суммами без накопления дублей', () => {
+  const srv = server({
+    env: [
+      'BACKUP_S3_BUCKET=studio',
+      'BACKUP_S3_ACCESS_KEY_ID=ключ',
+      'BACKUP_S3_SECRET_ACCESS_KEY=секрет',
+    ],
+  })
+  expect(srv.run(['backup']).status).toBe(0)
+  const [name = ''] = srv.backups()
+  const local = join(srv.dir, 'backups', name)
+  cpSync(local, join(srv.fake, 'remote', name), { recursive: true })
+  for (let i = 0; i < 2; i++) {
+    writeFileSync(join(local, 'db.dump'), 'повреждён')
+    const run = srv.run(['restore', '--from-s3', name, '--yes'])
+    expect(run.status, run.output).toBe(0)
+    expect(readFileSync(join(local, 'db.dump'), 'utf8')).toBe('DUMP 15\n')
+    expect(srv.backups()).toEqual([name])
+  }
+})
+
+it('--from-s3: на месте копии ссылка — отказ, расшифрованное рядом не остаётся', () => {
+  const srv = server({
+    env: [
+      'BACKUP_S3_BUCKET=studio',
+      'BACKUP_S3_ACCESS_KEY_ID=ключ',
+      'BACKUP_S3_SECRET_ACCESS_KEY=секрет',
+    ],
+  })
+  expect(srv.run(['backup']).status).toBe(0)
+  const [name = ''] = srv.backups()
+  const backups = join(srv.dir, 'backups')
+  cpSync(join(backups, name), join(srv.fake, 'remote', name), { recursive: true })
+  const elsewhere = join(srv.dir, 'elsewhere')
+  renameSync(join(backups, name), elsewhere)
+  symlinkSync(elsewhere, join(backups, name))
+  const run = srv.run(['restore', '--from-s3', name, '--yes'])
+  expect(run.status, run.output).toBe(1)
+  expect(run.output).toContain('ничего не менялось')
+  expect(readdirSync(backups)).toEqual([name])
+  expect(readFileSync(join(elsewhere, 'db.dump'), 'utf8')).toBe('DUMP 15\n')
 })

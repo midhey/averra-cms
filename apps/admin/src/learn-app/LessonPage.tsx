@@ -6,8 +6,8 @@ import {
   LessonPlayer,
 } from '@averra/blocks/learn-player'
 import { type LearnLevel, learnAudioLanguage } from '@averra/schema'
-import { useQuery } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useRef, useState } from 'react'
 import { Breadcrumbs } from '../ui/Breadcrumbs'
 import { buttonClassName } from '../ui/Button'
 import { Card } from '../ui/Card'
@@ -19,6 +19,7 @@ import {
   LearnVersionError,
   learnQueries,
   type PublishedLesson,
+  readLesson,
   useCabinetAchievements,
 } from './api'
 import { useCourse } from './CoursePage'
@@ -47,8 +48,9 @@ export function LessonPage({ id }: { id: string }) {
   const unit = course.units[unitIndex]
   const lessonIndex = unit?.lessons.findIndex((entry) => entry.id === id) ?? -1
   const entry = unit?.lessons[lessonIndex]
+  const viewer = entry?.access === 'locked' ? studentId : undefined
   const lesson = useQuery({
-    ...learnQueries.lesson(course.slug, id, entry?.access === 'locked' ? studentId : undefined),
+    ...learnQueries.lesson(course.slug, id, viewer),
     enabled: Boolean(entry && (entry.access === 'free' || studentId)),
   })
   usePageTitle(entry?.title ?? 'Урок')
@@ -148,19 +150,34 @@ export function LessonPage({ id }: { id: string }) {
         key={`${studentId ?? 'guest'}/${course.slug}/${id}`}
         course={course}
         lesson={lesson.data}
+        viewer={viewer}
         level={level}
       />
     </>
   )
 }
 
+// На плохой связи запрос может висеть минуту, а ученик уже нажал «Завершить»: дольше не ждём
+// и засчитываем загруженную редакцию, как без сети
+const freshLessonWaitMs = 3_000
+
+function settledWithin<T>(request: Promise<T>, ms: number) {
+  let timer: number | undefined
+  const late = new Promise<undefined>((resolve) => {
+    timer = window.setTimeout(resolve, ms)
+  })
+  return Promise.race([request, late]).finally(() => window.clearTimeout(timer))
+}
+
 function LessonAttempt({
   course,
   lesson,
+  viewer,
   level,
 }: {
   course: CourseOutline
   lesson: PublishedLesson
+  viewer: string | undefined
   level?: (typeof LearnLevel.options)[number] | undefined
 }) {
   const achievements = useCabinetAchievements()
@@ -195,8 +212,45 @@ function LessonAttempt({
     if (lesson.access === 'free') rememberLessonWordAudio(lesson)
   }, [lesson])
 
-  function finish(steps: LessonNavigation['steps']) {
-    if (outcome || answeredIds.length !== exercises.length) return
+  const client = useQueryClient()
+  const finishing = useRef(false)
+  // Пока урок перечитывается, кнопка показывает ожидание: на плохой связи это до трёх секунд
+  const [rereading, setRereading] = useState(false)
+  useEffect(
+    () => () => {
+      finishing.current = false
+    },
+    [],
+  )
+
+  async function finish(steps: LessonNavigation['steps']) {
+    if (outcome || finishing.current || answeredIds.length !== exercises.length) return
+    finishing.current = true
+    if (navigator.onLine) {
+      setRereading(true)
+      // При обрыве связи ученик должен по-прежнему закончить загруженный урок офлайн.
+      const fresh = await settledWithin(
+        readLesson(course.slug, lesson.id, viewer).catch(() => undefined),
+        freshLessonWaitMs,
+      )
+      if (!finishing.current) return
+      setRereading(false)
+      if (fresh) {
+        const current = fresh.blocks.filter((block) => block.type === 'exercise')
+        const answered = new Set(exercises.map(({ props }) => exerciseRevision(props)))
+        if (
+          current.length !== exercises.length ||
+          current.some(({ props }) => !answered.has(exerciseRevision(props)))
+        ) {
+          // Фоновый запрос мог начаться до перепубликации и вернуть старый урок позже.
+          const { queryKey } = learnQueries.lesson(course.slug, lesson.id, viewer)
+          void client.cancelQueries({ queryKey })
+          client.setQueryData(queryKey, fresh)
+          finishing.current = false
+          return
+        }
+      }
+    }
     const score = checked ? correct / checked : exercises.length ? 0 : 1
     const today = dayKey()
     let summary: LessonOutcome | undefined
@@ -211,6 +265,9 @@ function LessonAttempt({
       )
       summary = {
         score,
+        correct,
+        checked,
+        exerciseCount: exercises.length,
         xp: completed.xp - state.xp,
         dailyXp: completed.activity[today] ?? 0,
         dailyGoal: completed.dailyGoal,
@@ -234,12 +291,10 @@ function LessonAttempt({
         title={lesson.title}
         level={level}
         outcome={outcome}
-        exerciseCount={exercises.length}
-        correct={correct}
-        checked={checked}
         next={next}
         neighbors={<LessonNeighbors slug={course.slug} previous={previous} />}
         repeat={() => {
+          finishing.current = false
           setOutcome(undefined)
           setChecks({})
           // Итог урока с нажатой кнопкой исчезает: фокус — на заголовок урока, а не на body
@@ -268,6 +323,7 @@ function LessonAttempt({
                 navigation,
                 remaining: exercises.length - answeredIds.length,
                 finish: () => finish(navigation.steps),
+                finishing: rereading,
               }}
               deferReload={exercises.length > 0}
             >

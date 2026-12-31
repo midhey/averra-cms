@@ -32,6 +32,16 @@ const request = (
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   })
 
+async function reset(at: string, headers = owner.headers) {
+  const base = at.slice(0, at.lastIndexOf('/'))
+  const rows = (await (await request(base, 'GET', headers)).json()) as {
+    id: string
+    version: string
+  }[]
+  const version = rows.find((row) => at === `${base}/${row.id}`)?.version
+  return request(`${at}?version=${version}`, 'DELETE', headers)
+}
+
 describe('шаблоны писем: права и уровни', () => {
   it('владелец и администратор сайта читают и публикуют; редактору недоступно', async () => {
     for (const headers of [owner.headers, client.headers]) {
@@ -45,7 +55,7 @@ describe('шаблоны писем: права и уровни', () => {
       expect((await request(`${base}/lead-received/publish`, 'POST', headers, custom)).status).toBe(
         200,
       )
-      expect((await request(`${base}/lead-received`, 'DELETE', headers)).status).toBe(200)
+      expect((await reset(`${base}/lead-received`, headers)).status).toBe(200)
     }
     for (const [path, method] of [
       [base, 'GET'],
@@ -131,7 +141,7 @@ describe('шаблоны писем: права и уровни', () => {
       draftUpdatedBy: client.user.name,
       publishedBy: owner.user.name,
     })
-    expect((await request(`${base}/lead-received`, 'DELETE', owner.headers)).status).toBe(200)
+    expect((await reset(`${base}/lead-received`, owner.headers)).status).toBe(200)
   })
 
   it('служебные — только владельцу; неверный уровень — 404; чужой сайт токену не виден', async () => {
@@ -178,7 +188,7 @@ describe('шаблоны писем: права и уровни', () => {
 
 describe('шаблоны писем: версия черновика', () => {
   it('черновик токена после чтения не затирается ни сохранением, ни публикацией', async () => {
-    await request(`${base}/lead-received`, 'DELETE')
+    await reset(`${base}/lead-received`)
     type Row = { id: string; version: string; draft: { subject: string } | null }
     const read = async () => {
       const rows = (await (await request(base, 'GET')).json()) as Row[]
@@ -211,7 +221,30 @@ describe('шаблоны писем: версия черновика', () => {
     const current = (await read()).version
     const published = `${base}/lead-received/publish?version=${current}`
     expect((await request(published, 'POST', owner.headers, custom)).status).toBe(200)
-    await request(`${base}/lead-received`, 'DELETE')
+    await reset(`${base}/lead-received`)
+  })
+
+  it.each([
+    [base, 'lead-received'],
+    ['/api/mail/templates', 'password-reset'],
+  ] as const)('отмена и сброс без версии сохраняют свежий черновик в %s', async (list, id) => {
+    const at = `${list}/${id}`
+    const fresh = { ...mailTemplates[id].defaultText, subject: 'Новая тема' }
+    expect((await request(`${at}/draft`, 'PUT', owner.headers, fresh)).status).toBe(200)
+    for (const path of [`${at}/draft`, at]) {
+      const res = await request(path, 'DELETE')
+      expect(res.status).toBe(428)
+      expect(await res.json()).toMatchObject({
+        error: {
+          code: 'draft_version_required',
+          message: expect.stringMatching(/обновите страницу/i),
+        },
+      })
+      expect(await (await request(list, 'GET')).json()).toContainEqual(
+        expect.objectContaining({ id, draft: fresh }),
+      )
+    }
+    expect((await reset(at)).status).toBe(200)
   })
 
   it('отмена и сброс из старой вкладки не стирают свежий текст коллеги', async () => {
@@ -245,6 +278,57 @@ describe('шаблоны писем: версия черновика', () => {
     expect((await request(`${at}?version=${opened}`, 'DELETE')).status).toBe(200)
   })
 
+  it.each(['публикация', 'сброс'])(
+    '%s из старой вкладки сохраняет публикацию и совпавший со старым текстом черновик',
+    async (action) => {
+      const at = `${base}/lead-received`
+      const published = await request(`${at}/publish`, 'POST', owner.headers, custom)
+      const { version } = (await published.json()) as { version: string }
+      const fresh = { ...custom, subject: 'Мы получили вашу заявку' }
+      await request(`${at}/publish`, 'POST', client.headers, fresh)
+      await request(`${at}/draft`, 'PUT', client.headers, custom)
+      const stale =
+        action === 'сброс'
+          ? await request(`${at}?version=${version}`, 'DELETE')
+          : await request(`${at}/publish?version=${version}`, 'POST', owner.headers, {
+              ...custom,
+              subject: 'Спасибо за заявку',
+            })
+      expect(stale.status).toBe(409)
+      const rows = await (await request(base, 'GET')).json()
+      expect(rows).toContainEqual(
+        expect.objectContaining({ id: 'lead-received', draft: custom, published: fresh }),
+      )
+      await reset(at)
+    },
+  )
+
+  it.each([
+    [base, 'lead-received'],
+    ['/api/mail/templates', 'password-reset'],
+  ] as const)(
+    'повторный черновик не разрешает сбросить или заменить новую публикацию в %s',
+    async (list, id) => {
+      const at = `${list}/${id}`
+      const text = mailTemplates[id].defaultText
+      const draft = { ...text, subject: 'Тема Б' }
+      const fresh = { ...text, subject: 'Тема В' }
+      await request(`${at}/publish`, 'POST', owner.headers, { ...text, subject: 'Тема А' })
+      const saved = await request(`${at}/draft`, 'PUT', owner.headers, draft)
+      const { version } = (await saved.json()) as { version: string }
+      await request(`${at}/publish`, 'POST', owner.headers, fresh)
+      await request(`${at}/draft`, 'PUT', owner.headers, draft)
+      expect((await request(`${at}?version=${version}`, 'DELETE')).status).toBe(409)
+      expect(
+        (await request(`${at}/publish?version=${version}`, 'POST', owner.headers, draft)).status,
+      ).toBe(409)
+      expect(await (await request(list, 'GET')).json()).toContainEqual(
+        expect.objectContaining({ id, draft, published: fresh }),
+      )
+      await reset(at)
+    },
+  )
+
   it('отмена уже опубликованного черновика возвращает то, что на сайте сейчас', async () => {
     const at = `${base}/lead-received`
     await request(`${at}/publish`, 'POST', owner.headers, { ...custom, subject: 'Тема А' })
@@ -252,14 +336,26 @@ describe('шаблоны писем: версия черновика', () => {
     const saved = await request(`${at}/draft`, 'PUT', owner.headers, draft)
     const { version } = (await saved.json()) as { version: string }
     // Вторая вкладка открыта на том же черновике, а первая его опубликовала
-    await request(`${at}/publish?version=${version}`, 'POST', owner.headers, draft)
+    const published = await request(
+      `${at}/publish?version=${version}`,
+      'POST',
+      client.headers,
+      draft,
+    )
+    const live = ((await published.json()) as { version: string }).version
+    expect(live).not.toBe(version)
     const discarded = await request(`${at}/draft?version=${version}`, 'DELETE')
-    expect(await discarded.json()).toMatchObject({ version, published: { subject: 'Тема Б' } })
-    await request(at, 'DELETE')
+    expect(await discarded.json()).toMatchObject({
+      version: live,
+      published: { subject: 'Тема Б' },
+      publishedBy: client.user.name,
+      publishedAt: expect.any(String),
+    })
+    await reset(at)
   })
 
   it('публикация из старой вкладки не затирает свежую, повтор той же публикации проходит', async () => {
-    await request(`${base}/lead-received`, 'DELETE')
+    await reset(`${base}/lead-received`)
     const version = async () => {
       const rows = (await (await request(base, 'GET')).json()) as { id: string; version: string }[]
       return rows.find((item) => item.id === 'lead-received')?.version ?? ''
@@ -285,15 +381,15 @@ describe('шаблоны писем: версия черновика', () => {
     // Черновик отменили — на экране снова опубликованный текст, и версия его же
     const draft = `${base}/lead-received/draft`
     expect((await request(draft, 'PUT', owner.headers, custom)).status).toBe(200)
-    const discarded = await request(draft, 'DELETE', owner.headers)
+    const discarded = await request(`${draft}?version=${await version()}`, 'DELETE', owner.headers)
     expect(await discarded.json()).toMatchObject({
       version: fresh.body.version,
       published: { subject: 'Свежая тема' },
     })
-    await request(`${base}/lead-received`, 'DELETE')
+    await reset(`${base}/lead-received`)
   })
 
-  it('токен отменяет черновик только той версии, которую читал; людям версия не нужна', async () => {
+  it('токен отменяет черновик только той версии, которую читал', async () => {
     const draftAt = `${base}/lead-received/draft`
     const read = async () => {
       const rows = (await (await request(base, 'GET')).json()) as {
@@ -323,7 +419,10 @@ describe('шаблоны писем: версия черновика', () => {
     expect((await read()).draft).toBeNull()
 
     expect((await request(draftAt, 'PUT', owner.headers, custom)).status).toBe(200)
-    expect((await request(draftAt, 'DELETE', owner.headers)).status).toBe(200)
+    expect(
+      (await request(`${draftAt}?version=${(await read()).version}`, 'DELETE', owner.headers))
+        .status,
+    ).toBe(200)
     expect((await read()).draft).toBeNull()
   })
 })
@@ -333,7 +432,7 @@ describe('публикация и снимок в очереди', () => {
     const secondId = await api.createSite('Второй сайт')
     const [second] = await api.db.select().from(sites).where(eq(sites.id, secondId))
     if (!second) throw new Error('Нет сайта')
-    await request(`${base}/lead-received`, 'DELETE')
+    await reset(`${base}/lead-received`)
     await request(`${base}/lead-received/draft`, 'PUT', tokenHeaders, custom)
     const standard = await enqueueMail(api.db, {
       template: 'lead-received',
@@ -367,7 +466,7 @@ describe('публикация и снимок в очереди', () => {
       ...custom,
       subject: 'Новая версия',
     })
-    await request(`${base}/lead-received`, 'DELETE')
+    await reset(`${base}/lead-received`)
     expect(await api.db.select().from(mailTemplateTexts)).toHaveLength(0)
     const mailer = memoryMailer()
     const result = await processOutbox({ db: api.db, mailer, maxAttempts: 3, retentionDays: 30 })
@@ -395,7 +494,7 @@ describe('публикация и снимок в очереди', () => {
     expect(
       (await api.db.select().from(mailOutbox).where(eq(mailOutbox.id, queued.id)))[0]?.custom,
     ).toBeNull()
-    await request(`${base}/lead-received`, 'DELETE')
+    await reset(`${base}/lead-received`)
     // Письмо — только для проверки снимка: следующий тест считает отправленные
     await api.db.delete(mailOutbox).where(eq(mailOutbox.id, queued.id))
   })
@@ -433,6 +532,6 @@ describe('публикация и снимок в очереди', () => {
     ).toBe(1)
     expect(mailer.sent[0]?.subject).toBe('Сброс пароля в Averra CMS')
     expect(log.join('\n')).toContain('снимок текста не прошёл проверку')
-    await request('/api/mail/templates/password-reset', 'DELETE')
+    await reset('/api/mail/templates/password-reset')
   })
 })

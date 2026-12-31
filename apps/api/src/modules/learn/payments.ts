@@ -25,6 +25,9 @@ import {
 } from './products-repo'
 
 const pollDelayMs = 5000
+// Запрос к ЮKassa ограничен пятью секундами. Оставляем запас на запись ответа:
+// без ID провайдера у ученика ещё нет страницы, на которой он мог бы заплатить.
+const openingWindowMs = 2 * 60_000
 // Повторяем POST только внутри срока, когда провайдер гарантирует идемпотентность.
 const retryWindowMs = 23 * 60 * 60_000
 const isFresh = (date: Date) => Date.now() - date.getTime() < retryWindowMs
@@ -52,7 +55,9 @@ export const changedTermsReason = 'Условия товара изменили�
 type CheckoutTerms = Omit<LearnCheckoutInput, 'productId'>
 type Product = NonNullable<Awaited<ReturnType<typeof sellableProduct>>>
 // Ожидающий платёж повторяем, только если ученик платит ровно то, что сейчас видит в кабинете.
-const sameTerms = (payment: Payment, product: Product) =>
+const sameTerms = (payment: Payment, product: Product, seen?: CheckoutTerms) =>
+  payment.checkoutUnit === (seen?.unit ?? null) &&
+  payment.checkoutLesson === (seen?.lesson ?? null) &&
   payment.courseId === product.courseId &&
   payment.moduleId === product.moduleId &&
   payment.unitId === product.unitId &&
@@ -298,12 +303,37 @@ export function learnPaymentsService(db: Db, provider: PaymentProvider, effects:
         (seen?.version !== undefined && seen.version !== purchaseVersion(product, test)) ||
         (seen?.priceKopecks !== undefined && seen.priceKopecks !== product.priceKopecks) ||
         (seen?.durationDays !== undefined && seen.durationDays !== product.durationDays) ||
-        (seen?.unit !== undefined && !(await productOpensUnit(tx, product, seen.unit)))
+        (seen?.unit !== undefined && !(await productOpensUnit(tx, product, seen.unit, seen.lesson)))
       )
         return { kind: 'terms_changed' } as const
-      // Продление срочного доступа разрешено, бессрочное поверх бессрочного — нет
-      if (product.durationDays === null && (await lifetimePaidAccess(tx, studentId, product)))
+      if (await lifetimePaidAccess(tx, studentId, product))
         return { kind: 'access_exists' } as const
+      // Даже две ещё не оплаченные страницы опасны: после бессрочной оплаты срок уже не прибавится.
+      const [other] = await tx
+        .select()
+        .from(learnPayments)
+        .where(
+          and(
+            eq(learnPayments.studentId, studentId),
+            eq(learnPayments.courseId, product.courseId),
+            eq(learnPayments.status, 'pending'),
+            product.unitId
+              ? eq(learnPayments.unitId, product.unitId)
+              : isNull(learnPayments.unitId),
+            product.moduleId
+              ? eq(learnPayments.moduleId, product.moduleId)
+              : isNull(learnPayments.moduleId),
+            product.durationDays === null
+              ? isNotNull(learnPayments.durationDays)
+              : isNull(learnPayments.durationDays),
+            or(
+              isNotNull(learnPayments.providerPaymentId),
+              sql`coalesce(${learnPayments.lastCheckedAt}, ${learnPayments.createdAt}) > ${new Date(Date.now() - openingWindowMs).toISOString()}::timestamptz`,
+            ),
+          ),
+        )
+        .limit(1)
+      if (other) return { kind: 'other_pending', payment: other } as const
       const [pending] = await tx
         .select()
         .from(learnPayments)
@@ -318,14 +348,21 @@ export function learnPaymentsService(db: Db, provider: PaymentProvider, effects:
         )
         .orderBy(desc(learnPayments.createdAt))
         .limit(1)
-      const terms = pending && sameTerms(pending, product)
+      const terms = pending && sameTerms(pending, product, seen)
       if (
         pending &&
         pending.id !== skip &&
         terms &&
         (pending.providerPaymentId || isFresh(pending.createdAt))
-      )
+      ) {
+        // Повторный запрос с тем же ключом снова занимает окно, даже если попытка начата давно.
+        if (!pending.providerPaymentId)
+          await tx
+            .update(learnPayments)
+            .set({ lastCheckedAt: new Date() })
+            .where(saleIs(siteId, pending.id))
         return { kind: 'ready', payment: pending } as const
+      }
       if (pending && !pending.providerPaymentId) {
         // Без ID провайдера ученик не получал страницу оплаты, поэтому заплатить по этой
         // попытке нельзя. После суток ключ идемпотентности уже не защищает от второго платежа.
@@ -354,6 +391,8 @@ export function learnPaymentsService(db: Db, provider: PaymentProvider, effects:
           siteId,
           studentId,
           productId,
+          checkoutUnit: seen?.unit,
+          checkoutLesson: seen?.lesson,
           courseId,
           moduleId,
           unitId,
@@ -460,6 +499,7 @@ export function learnPaymentsService(db: Db, provider: PaymentProvider, effects:
               and(
                 saleIs(siteId, id),
                 eq(learnPayments.status, 'succeeded'),
+                eq(learnPayments.refundStatus, 'pending'),
                 eq(learnPayments.refundId, refundId),
                 isNull(learnPayments.providerRefundId),
               ),
@@ -499,6 +539,13 @@ export function learnPaymentsService(db: Db, provider: PaymentProvider, effects:
       const test = seen?.version === undefined ? null : (await shopInfo(siteId)).test
       const open = { siteId, studentId, productId, appUrl, seen, test }
       let opened = await openPayment(open)
+      if (opened.kind === 'other_pending' && opened.payment.providerPaymentId) {
+        const current = await reusablePayment({
+          ...opened.payment,
+          providerPaymentId: opened.payment.providerPaymentId,
+        })
+        if (current?.status !== 'pending') opened = await openPayment(open)
+      }
       if (opened.kind === 'ready' && opened.payment.providerPaymentId) {
         const reused = await reusablePayment({
           ...opened.payment,
