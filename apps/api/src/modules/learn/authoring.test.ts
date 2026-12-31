@@ -925,14 +925,78 @@ describe('авторинг курсов', () => {
       expect(await (await publicCourse(slug)).json()).toEqual(published)
     }
 
-    // Вкладка прежней версии админки присылает ревизии текста: публикация по ним идёт как раньше
+    // Вкладка прежней версии админки присылает ревизии текста: без доступа и порядка этого недостаточно
     const old = await request(`${path}/publish`, 'POST', { seen: await seenOf('draftRevision') })
-    expect(old.status).toBe(200)
+    expect(old.status).toBe(409)
+    expect((await request(`${path}/publish`, 'POST', { seen: await seenOf() })).status).toBe(200)
     expect(await (await publicCourse(slug)).json()).toMatchObject({
       units: [{ lessons: [{ id: 'two' }, { id: 'one', access: 'locked' }] }],
     })
     // Публикация версию не меняет: то же состояние, что было в черновике
     expect((await request(`${path}/publish`, 'POST', { seen: await seenOf() })).status).toBe(200)
+  })
+
+  it.each(['урок', 'юнит', 'курс'])(
+    'прежняя вкладка не публикует открытие урока по ревизии текста (%s)',
+    async (scope) => {
+      const slug = `old-${scope === 'урок' ? 'lesson' : scope === 'юнит' ? 'unit' : 'course'}`
+      await create(slug)
+      const path = `/${slug}`
+      const one = `${path}/lessons/one`
+      expect(
+        (
+          await request(`${path}/units/first/lessons`, 'POST', {
+            id: 'one',
+            content: lesson('Урок'),
+          })
+        ).status,
+      ).toBe(201)
+      expect((await request(`${one}/access`, 'PUT', { access: 'locked' })).status).toBe(200)
+      expect((await request(`${path}/publish`, 'POST')).status).toBe(200)
+      const {
+        units: [unit],
+      } = (await (await request(path)).json()) as {
+        units: [{ version: string; lessons: [{ draftRevision: number }] }]
+      }
+      const revision = unit.lessons[0].draftRevision
+      const seen = { units: { first: unit.version }, lessons: { one: revision } }
+      expect((await request(`${one}/access`, 'PUT', { access: 'free' })).status).toBe(200)
+      const result =
+        scope === 'урок'
+          ? await request(`${one}/publish`, 'POST', { revision })
+          : scope === 'юнит'
+            ? await request(`${path}/publish-units`, 'POST', { ids: ['first'], seen })
+            : await request(`${path}/publish`, 'POST', { seen })
+      expect(result.status).toBe(409)
+      expect(await result.json()).toMatchObject({ error: { code: 'draft_changed' } })
+      expect((await publicCourse(slug, '/lessons/one')).status).toBe(403)
+    },
+  )
+
+  it('отдельная публикация сверяет наследование с опубликованным доступом юнита', async () => {
+    const slug = 'lesson-inherit'
+    await create(slug)
+    const path = `/${slug}/lessons/one`
+    const parent = `/${slug}/units/first`
+    const setUnit = (access: string) => request(parent, 'PUT', { content: unit, access })
+    const open = async () => (await publicCourse(slug, '/lessons/one')).status
+    expect(
+      (await request(`${parent}/lessons`, 'POST', { id: 'one', content: lesson('Урок') })).status,
+    ).toBe(201)
+    expect((await request(`${path}/access`, 'PUT', { access: 'locked' })).status).toBe(200)
+    expect((await request(`/${slug}/publish`, 'POST')).status).toBe(200)
+    expect(await open()).toBe(403)
+    expect((await setUnit('locked')).status).toBe(200)
+    const seen = { access: 'inherit', unitAccess: 'locked' }
+    expect((await request(`${path}/access`, 'PUT', seen)).status).toBe(200)
+    const publish = (body: object) => request(`${path}/publish`, 'POST', body)
+    expect((await publish(seen)).status).toBe(409)
+    expect((await publish({ access: 'inherit' })).status).toBe(409)
+    expect(await open()).toBe(403)
+    expect((await request(`${parent}/publish`, 'POST')).status).toBe(200)
+    expect((await publish({ ...seen, unitAccess: 'free' })).status).toBe(409)
+    expect((await publish(seen)).status).toBe(200)
+    expect(await open()).toBe(403)
   })
 
   it('публикация урока не выпускает чужую смену доступа, публикация курса — чужой порядок юнитов', async () => {
@@ -979,6 +1043,9 @@ describe('авторинг курсов', () => {
     }
     const ids = outline.order.toReversed()
     expect((await request(`${path}/unit-order`, 'PUT', { ids })).status).toBe(200)
+    expect(
+      (await request(`${path}/publish`, 'POST', { seen: { ...outline, order: undefined } })).status,
+    ).toBe(409)
     const late = await request(`${path}/publish`, 'POST', { seen: outline })
     expect(late.status).toBe(409)
     expect(await late.json()).toMatchObject({ error: { issues: [{ path: 'order' }] } })

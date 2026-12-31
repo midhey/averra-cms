@@ -20,7 +20,13 @@ it('шлёт условия, которые видел ученик, и отда
     )
   })
   const product = { id: '00000000-0000-4000-8000-000000000001' }
-  const terms = { priceKopecks: 99000, durationDays: null, version: 'a1b2', unit: 'first' }
+  const terms = {
+    priceKopecks: 99000,
+    durationDays: null,
+    version: 'a1b2',
+    unit: 'first',
+    lesson: 'start',
+  }
   const error = await learnAccount
     .checkout({ ...product, ...terms })
     .catch((reason: unknown) => reason)

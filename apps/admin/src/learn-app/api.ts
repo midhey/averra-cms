@@ -51,6 +51,7 @@ export class LearnRequestError extends Error {
     message = `Материал курса недоступен (${status})`,
     readonly field?: string,
     readonly retryAfter = 0,
+    readonly singleValidationIssue = false,
   ) {
     super(message)
   }
@@ -135,7 +136,7 @@ const synced = z.object({ ok: z.literal(true), skipped: z.int().nonnegative().op
 async function accountResponse<R extends LearnResponse>(response: R): Promise<AccountResult<R>> {
   if (response.ok) return (await response.json()) as AccountResult<R>
   const problem = (await response.json().catch(() => undefined)) as
-    | { error?: { message?: string; issues?: { path: string; message: string }[] } }
+    | { error?: { code?: string; message?: string; issues?: { path: string; message: string }[] } }
     | undefined
   const issue = problem?.error?.issues?.[0]
   const retryAfter = Number(response.headers.get('Retry-After'))
@@ -144,6 +145,7 @@ async function accountResponse<R extends LearnResponse>(response: R): Promise<Ac
     issue?.message ?? problem?.error?.message ?? 'Не удалось выполнить запрос',
     issue?.path,
     Number.isFinite(retryAfter) ? Math.max(0, retryAfter) : 0,
+    problem?.error?.code === 'validation' && problem.error.issues?.length === 1,
   )
 }
 
@@ -160,12 +162,14 @@ export const learnAccount = {
     durationDays,
     version,
     unit,
+    lesson,
   }: Pick<CourseProducts['items'][number], 'id' | 'priceKopecks' | 'durationDays' | 'version'> & {
     unit: string
+    lesson: string
   }) =>
     accountResponse(
       await studentApp.payments.$post({
-        json: { productId: id, priceKopecks, durationDays, version, unit },
+        json: { productId: id, priceKopecks, durationDays, version, unit, lesson },
       }),
     ),
   requestCode: async (email: string) =>
@@ -195,6 +199,15 @@ export const learnAccount = {
     accountResponse(await studentApp.me.logout.$post({ json: { studentId } })),
   delete: async (studentId: string) =>
     accountResponse(await studentApp.me.account.$delete({ json: { studentId } })),
+}
+
+export function readLesson(slug: string, id: string, studentId?: string) {
+  const endpoint = studentId ? studentCourse.lessons[':id'] : lesson
+  return readFresh(
+    `lesson:${studentId ?? 'public'}:${slug}/${id}`,
+    (options) => endpoint.$get({ param: { slug, id } }, options),
+    LearnCabinetLesson,
+  )
 }
 
 export const learnQueries = {
@@ -254,14 +267,7 @@ export const learnQueries = {
   lesson: (slug: string, id: string, studentId?: string) =>
     queryOptions({
       queryKey: ['learn', 'lesson', slug, id, studentId ?? 'public'],
-      queryFn: async () => {
-        const endpoint = studentId ? studentCourse.lessons[':id'] : lesson
-        return readFresh(
-          `lesson:${studentId ?? 'public'}:${slug}/${id}`,
-          (options) => endpoint.$get({ param: { slug, id } }, options),
-          LearnCabinetLesson,
-        )
-      },
+      queryFn: () => readLesson(slug, id, studentId),
       ...(studentId
         ? { gcTime: 0, staleTime: personalStaleTime, refetchInterval: pollInterval }
         : { staleTime: publicStaleTime }),

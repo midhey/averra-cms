@@ -278,8 +278,35 @@ it('один файл с двух устройств, не видевших др
   })
 })
 
+it('гостевые занятия после загрузки одного файла на двух устройствах добавляются отдельно', () => {
+  const initial = {
+    ...emptySnapshot(),
+    state: { ...guest, xp: 130, activity: { [completedAt]: 90 } },
+  }
+  let server: LearnSyncSnapshot = initial
+  for (const earned of [17, 11]) {
+    const { account, storage, local } = fixture()
+    account.importGuest({ ...guest, xp: 100, activity: { [completedAt]: 60 } })
+    account.update((state) => ({
+      ...state,
+      xp: state.xp + earned,
+      activity: { [completedAt]: 60 + earned },
+    }))
+    const fresh = createAccountStore(storage, local)
+    fresh.open(id)
+    fresh.receive(id, initial)
+    fresh.migrate(true)
+    expect(fresh.getSnapshot().state.xp).toBe(130 + earned)
+    for (let entry = fresh.next(id); entry; entry = fresh.next(id)) {
+      server = applyLearnBatch(server, entry.batch)
+      fresh.acknowledge(id, entry.key, entry.batch)
+    }
+  }
+  expect(server.state).toMatchObject({ xp: 158, activity: { [completedAt]: 118 } })
+})
+
 it('опыт, набранный после объединения с файлом, прибавляется к нему и при сбое отправки', () => {
-  for (const failed of [false, true]) {
+  for (const failures of [0, 1, 2]) {
     const { local, account, storage } = fixture()
     let server: LearnSyncSnapshot = {
       ...emptySnapshot(),
@@ -293,7 +320,7 @@ it('опыт, набранный после объединения с файло
     account.update((state) => ({ ...state, xp: state.xp + 17, activity: { [completedAt]: 77 } }))
     const total = { xp: 117, activity: { [completedAt]: 77 } }
     expect(account.getSnapshot().state).toMatchObject(total)
-    if (failed) {
+    for (let attempt = 0; attempt < failures; attempt++) {
       const first = account.next(id)
       if (first) account.defer(id, first.key, first.batch)
       expect(account.getSnapshot().state).toMatchObject(total)

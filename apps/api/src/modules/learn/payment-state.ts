@@ -222,6 +222,8 @@ export function paymentState(db: Db, effects: PaymentEffects, provider: string) 
           effects.log('Продажи курсов: бессрочный доступ уже куплен, оформляем возврат')
         payment = await record(tx, payment, {
           providerPaymentId: remote.id,
+          // Пока ID не было, отметка относилась к созданию платежа. Первый опрос доступен сразу.
+          ...(!payment.providerPaymentId && { lastCheckedAt: null }),
           status: remote.status,
           confirmationUrl:
             remote.status === 'pending'

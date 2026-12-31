@@ -690,6 +690,24 @@ export function learnAudioRepo(db: Db, storage: MediaStorage) {
         const settings = readLearnAudioSettings(site.settings)
         if (!settings.enabled || settings.voice !== item.voice || settings.speed !== item.speed)
           return false
+        // Загрузка могла начаться до отключения. Отзыв меняет эту же строку и дождётся записи.
+        if (by !== 'server') {
+          const [computer] = await tx
+            .select({ id: apiTokens.id })
+            .from(apiTokens)
+            .where(
+              and(
+                eq(apiTokens.id, by),
+                eq(apiTokens.siteId, siteId),
+                eq(apiTokens.learnAudio, true),
+                isNull(apiTokens.revokedAt),
+              ),
+            )
+            .for('share')
+          if (!computer) return 'revoked' as const
+        }
+        const claim = claimsOf(siteId).get(item.key)
+        if (claim && claim.by !== by) return false
         // Гонку за ключ решает уникальная строка. Пока запись не зафиксирована, файл не выдаётся.
         const [saved] = await tx
           .insert(learnAudio)
@@ -709,9 +727,9 @@ export function learnAudioRepo(db: Db, storage: MediaStorage) {
         return true
       })
       const taken = claimsOf(siteId)
-      taken.delete(item.key)
+      if (taken.get(item.key)?.by === by) taken.delete(item.key)
       for (const claim of taken.values()) if (claim.by === by) claim.until = Date.now() + CLAIM_MS
-      if (stored) recentOf(siteId).push({ by, at: Date.now() })
+      if (stored === true) recentOf(siteId).push({ by, at: Date.now() })
       return stored
     },
 

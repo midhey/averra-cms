@@ -45,6 +45,7 @@ export type LearnLessonAccess = z.infer<typeof LearnLessonAccess>
 export const LearnLessonPublish = z.object({
   revision: LearnDraftRevision.optional(),
   access: LearnLessonAccess.optional(),
+  unitAccess: LearnAccess.optional(),
 })
 /** Возврат версии урока в черновик: ревизия черновика, поверх которого возвращают */
 export const LearnLessonRestore = z.object({ revision: LearnDraftRevision.optional() })
@@ -53,7 +54,7 @@ export const LearnLessonRestore = z.object({ revision: LearnDraftRevision.option
  * и порядок) и юнитов из оглавления, версии настроек курса и банка теста. Изменившееся после — 409
  * draft_changed со списком, ничего не опубликовано. Урок или юнит, которого нет в списке (его
  * создали после), тоже считается изменившимся. Число у урока — ревизия черновика (draftRevision):
- * так присылают вкладки прежней версии админки
+ * так присылают вкладки прежней версии админки. API просит их обновить оглавление
  */
 export const LearnPublishSeen = z.object({
   lessons: z.record(LearnKey, z.union([DraftVersion, LearnDraftRevision])),
@@ -66,12 +67,13 @@ export const LearnPublishSeen = z.object({
 export type LearnPublishSeen = z.infer<typeof LearnPublishSeen>
 /**
  * Тело публикации курса и юнита: seen можно не присылать (скрипты) — тогда без сверки, как раньше.
- * Юнит уходит из модуля с действующими платными доступами: без `paid: 'confirm'` — 409 paid_access
+ * Юнит уходит из модуля с действующими платными доступами: без `paid: 'confirm'` и salesVersion — 409 paid_access
  * с числом, чтобы владелец решил осознанно
  */
 export const LearnPublishDraft = z.object({
   seen: LearnPublishSeen.optional(),
   paid: z.literal('confirm').optional(),
+  salesVersion: DraftVersion.optional(),
 })
 /**
  * Возврат версии курса из истории: version — версия настроек курса на экране (draftVersion из

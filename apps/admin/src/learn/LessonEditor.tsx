@@ -630,7 +630,7 @@ export function LessonEditorScreen({ slug, id }: { slug: string; id: string }) {
   const accessWrite = useLearnWrite(siteId)
   const param = { siteId, slug, id }
   const unit = course.units.find(({ key }) => key === lesson.unitKey)
-  const unitAccess = unit?.draftAccess ?? unit?.access ?? lesson.effectiveAccess
+  const unitAccess = unit?.access ?? lesson.effectiveAccess
   const access = lesson.draftAccess ?? lesson.access ?? 'inherit'
   const orderChanged = unit?.lessons.find((item) => item.id === id)?.draftPosition != null
   const manage = canManageCourses(site.access)
@@ -708,7 +708,7 @@ export function LessonEditorScreen({ slug, id }: { slug: string; id: string }) {
           return next
         }}
         publish={(revision) =>
-          learnWrite(lessonApi.publish.$post({ param, json: { revision, access } }))
+          learnWrite(lessonApi.publish.$post({ param, json: { revision, access, unitAccess } }))
         }
         refresh={refresh}
         fresh={async () => {

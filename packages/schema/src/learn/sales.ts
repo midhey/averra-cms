@@ -53,7 +53,8 @@ export const LearnCheckoutInput = LearnProductParams.extend({
   version: DraftVersion.optional(),
   /** Юнит урока, с которого начата покупка: карточка обещает, что он откроется */
   unit: LearnKey.optional(),
-})
+  lesson: LearnKey.optional(),
+}).refine(({ unit, lesson }) => !lesson || unit, { path: ['unit'], message: 'Укажите юнит урока' })
 export type LearnCheckoutInput = z.infer<typeof LearnCheckoutInput>
 export const LearnPaymentParams = z.object({ paymentId: Uuid() })
 export const LearnProductQuery = z.object({ unit: LearnKey.optional() })

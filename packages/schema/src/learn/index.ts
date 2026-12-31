@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { DraftVersion } from '../draft-version'
 import { Uuid } from '../id'
 import { LearnKey } from './common'
 import { LearnReferenceParams } from './reference'
@@ -42,6 +43,9 @@ export const LearnAdminProductParams = LearnSiteParams.extend(LearnProductParams
 export const LearnAdminPaymentParams = LearnSiteParams.extend(LearnPaymentParams.shape)
 /**
  * Удаление юнита, на который (или на модуль которого) есть действующие платные доступы, или товары:
- * без `paid=confirm` сервер отвечает 409 с числами, чтобы владелец решил осознанно
+ * без `paid=confirm` и salesVersion сервер отвечает 409 с числами, чтобы владелец решил осознанно
  */
-export const LearnUnitRemoveQuery = z.object({ paid: z.literal('confirm').optional() })
+export const LearnUnitRemoveQuery = z.object({
+  paid: z.literal('confirm').optional(),
+  salesVersion: DraftVersion.optional(),
+})

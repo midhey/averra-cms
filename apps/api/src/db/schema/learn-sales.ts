@@ -149,6 +149,9 @@ export const learnPayments = pgTable(
       .references(() => sites.id, { onDelete: 'cascade' }),
     // При удалении аккаунта остаётся история расчётов без связи с учеником.
     studentId: uuid().references(() => learnStudents.id, { onDelete: 'set null' }),
+    // Обещанный материал может уйти из модуля без изменения самого товара.
+    checkoutUnit: text(),
+    checkoutLesson: text(),
     productId: uuid()
       .notNull()
       .references(() => learnProducts.id, { onDelete: 'cascade' }),

@@ -1,6 +1,7 @@
 import {
   type LearnCourseDetails,
   type LearnCourseProgress,
+  type LearnLessonProgress,
   type LearnSyncBatch,
   type LearnSyncSnapshot,
   learnPassScore,
@@ -39,7 +40,7 @@ export function passedLearnLevels(course: LevelCourse, lessons: LearnCourseProgr
       .map(({ id }) => (Object.hasOwn(lessons, id) ? lessons[id] : undefined))
     if (attempts.length === 0) continue
     if (attempts.some((attempt) => (attempt?.score ?? 0) < learnPassScore)) continue
-    const days = attempts.map((attempt) => attempt?.completedAt ?? '')
+    const days = attempts.map((attempt) => attempt?.passedAt ?? attempt?.completedAt ?? '')
     passed.set(
       module.id,
       days.reduce((last, day) => (day > last ? day : last), ''),
@@ -50,6 +51,26 @@ export function passedLearnLevels(course: LevelCourse, lessons: LearnCourseProgr
 
 function firstDay(previous: string | undefined, day: string) {
   return previous && previous < day ? previous : day
+}
+
+export function learnPassedAt(result: LearnLessonProgress | undefined) {
+  if (!result || result.score < learnPassScore) return undefined
+  return result.passedAt ?? result.completedAt
+}
+
+export function mergeLearnLesson(
+  previous: LearnLessonProgress | undefined,
+  incoming: LearnLessonProgress,
+): LearnLessonProgress {
+  const completedAt = firstDay(previous?.completedAt, incoming.completedAt)
+  const earlier = learnPassedAt(previous)
+  const passed = learnPassedAt(incoming)
+  const passedAt = passed ? firstDay(earlier, passed) : earlier
+  return {
+    score: Math.max(previous?.score ?? 0, incoming.score),
+    completedAt,
+    ...(passedAt && passedAt !== completedAt && { passedAt }),
+  }
 }
 
 export function mergeLearnCourse(previous: LearnCourseDetails, incoming: LearnCourseDetails) {
@@ -96,7 +117,7 @@ export function applyLearnBatch(
     }
     courses[course] = { lessons: previous.lessons, ...mergeLearnCourse(previous, details) }
   }
-  for (const { course, lesson, score, completedAt } of batch.lessons ?? []) {
+  for (const { course, lesson, ...result } of batch.lessons ?? []) {
     const progress = (Object.hasOwn(courses, course) ? courses[course] : undefined) ?? {
       lessons: {},
       certificates: {},
@@ -107,10 +128,7 @@ export function applyLearnBatch(
       ...progress,
       lessons: {
         ...progress.lessons,
-        [lesson]: {
-          score: Math.max(previous?.score ?? 0, score),
-          completedAt: firstDay(previous?.completedAt, completedAt),
-        },
+        [lesson]: mergeLearnLesson(previous, result),
       },
     }
   }

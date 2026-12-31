@@ -45,7 +45,7 @@ const signInPlugin = {
         ))
       const session = await internalAdapter.createSession(user.id)
       await setSessionCookie(ctx, { session, user })
-      return { id: user.id, email: user.email, name: user.name }
+      return { user: { id: user.id, email: user.email, name: user.name }, sessionId: session.id }
     }),
   },
 }
@@ -203,6 +203,15 @@ export function createAccountAuth(
     }
   }
 
+  async function sessionWithId(request: Request, siteId: string) {
+    const headers = accountHeaders(request)
+    if (!headers.has('cookie')) return undefined
+    const session = await auth.api.getSession({ headers })
+    if (!session || session.user.siteId !== siteId) return undefined
+    const { id, email, name } = session.user
+    return { user: { id, email, name }, sessionId: session.session.id }
+  }
+
   return {
     /** Новый код входа. Прежний код этого адреса больше не действует */
     async issueCode(tx: Tx, email: string): Promise<string> {
@@ -244,7 +253,7 @@ export function createAccountAuth(
       })
       const cookie = sessionCookie(headers)
       if (!cookie) throw new Error('Не удалось создать сессию')
-      return { user: response, cookie }
+      return { ...response, cookie }
     },
 
     /** Есть ли в запросе cookie сессии (одна, по точному имени). Действует ли — решает session */
@@ -252,13 +261,9 @@ export function createAccountAuth(
       return accountHeaders(request).has('cookie')
     },
 
+    sessionWithId,
     async session(request: Request, siteId: string) {
-      const headers = accountHeaders(request)
-      if (!headers.has('cookie')) return undefined
-      const session = await auth.api.getSession({ headers })
-      if (!session || session.user.siteId !== siteId) return undefined
-      const { id, email, name } = session.user
-      return { id, email, name }
+      return (await sessionWithId(request, siteId))?.user
     },
 
     /** Вопрос устройству перед входом по ключу. Почта не нужна: ключ устройство выберет само */

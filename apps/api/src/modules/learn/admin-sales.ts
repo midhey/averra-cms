@@ -11,6 +11,7 @@ import { eq } from 'drizzle-orm'
 import { type Context, Hono } from 'hono'
 import { type AuthEnv, forbidden, notFound, requireSite } from '../../auth/middleware'
 import { learnSalesSettings, sites as siteRows } from '../../db/schema'
+import { conflict } from '../../errors'
 import { PaymentProviderError, type PaymentProviderInfo } from '../../payments/provider'
 import { settingsChanged, settingsDiffer } from '../../settings-version'
 import { draftVersionQuery, validate, validationError } from '../../validate'
@@ -203,6 +204,11 @@ export function learnAdminSalesRoutes(
             actor.user.id,
             c.req.valid('json').url,
           )
+          if (!row && c.req.valid('json').url) {
+            const payment = await sales.detail(siteId, paymentId)
+            if (payment?.status === 'succeeded' && !payment.student)
+              return c.json(conflict('Ученик удалён. Отметьте чек без ссылки'), 409)
+          }
           return row
             ? c.json({ ok: true }, 200)
             : c.json(notFound('Подтверждённая оплата не найдена'), 404)

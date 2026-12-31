@@ -2,7 +2,13 @@ import { draftVersion, type LearnProductInput, LearnSalesSettings } from '@averr
 import { and, asc, eq, isNotNull, isNull, or, type SQLWrapper, sql } from 'drizzle-orm'
 import { alias } from 'drizzle-orm/pg-core'
 import type { Db } from '../../db/client'
-import { learnCourses, learnProducts, learnSalesSettings, learnUnits } from '../../db/schema'
+import {
+  learnCourses,
+  learnLessons,
+  learnProducts,
+  learnSalesSettings,
+  learnUnits,
+} from '../../db/schema'
 import type { DbOrTx } from '../../mail/outbox'
 import { effectiveSiteUrl } from '../shared/site-url'
 import { readStoredSettings } from '../shared/stored-settings'
@@ -49,8 +55,13 @@ export function productCoversUnit(unitId: SQLWrapper, moduleId: SQLWrapper) {
 /** Откроет ли товар этот юнит: состав модуля меняется и без правки товара */
 export async function productOpensUnit(
   db: DbOrTx,
-  { courseId, moduleId, unitId }: typeof learnProducts.$inferSelect,
+  {
+    courseId,
+    moduleId,
+    unitId,
+  }: Pick<typeof learnProducts.$inferSelect, 'courseId' | 'moduleId' | 'unitId'>,
   unitKey: string,
+  lessonKey?: string | null,
 ) {
   const [unit] = await db
     .select({
@@ -62,6 +73,15 @@ export async function productOpensUnit(
       and(
         eq(learnUnits.courseId, courseId),
         eq(learnUnits.key, unitKey),
+        isNull(learnUnits.archivedAt),
+        lessonKey
+          ? sql`exists (
+          select 1 from ${learnLessons}
+          where ${learnLessons.unitId} = ${learnUnits.id}
+            and ${learnLessons.key} = ${lessonKey}
+            and ${learnLessons.archivedAt} is null and ${learnLessons.published} is not null
+        )`
+          : undefined,
         isNotNull(learnUnits.published),
       ),
     )

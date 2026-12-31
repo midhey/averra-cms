@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import {
   countRu,
+  draftVersion,
   type LearnCourseContent,
   type LearnLessonAccess,
   type LearnLessonContent,
@@ -48,7 +49,7 @@ type Unit = typeof learnUnits.$inferSelect
 type Lesson = typeof learnLessons.$inferSelect
 // seen — что видел человек перед публикацией (LearnPublishSeen): изменившееся после — 409.
 // paid — владелец знает, что покупатели модулей потеряют юниты, которые из них уходят
-type Seen = Pick<z.infer<typeof LearnPublishDraft>, 'seen' | 'paid'>
+type Seen = Pick<z.infer<typeof LearnPublishDraft>, 'seen' | 'paid' | 'salesVersion'>
 type Scope =
   | ({ type: 'course' } & Seen)
   | ({ type: 'unit'; id: string } & Seen)
@@ -61,6 +62,7 @@ type Scope =
       revision?: number | undefined
       access?: boolean
       seenAccess?: LearnLessonAccess | undefined
+      unitAccess?: Unit['access'] | undefined
     }
 
 const ok = { ok: true } as const
@@ -140,11 +142,25 @@ async function findUnit(tx: Tx, courseId: string, key: string) {
   return unit
 }
 
+// При том же количестве покупателей могут измениться сами выдачи или их сроки.
+// Считаем версию в базе, чтобы не загружать в память список всех покупателей.
+function salesSummary(
+  table: typeof learnPaidModuleAccess | typeof learnAccess | typeof learnProducts,
+) {
+  const date = 'expiresAt' in table ? table.expiresAt : table.updatedAt
+  return {
+    count: count(),
+    version: sql<
+      string | null
+    >`md5(string_agg(concat(${table.id}, ':', ${date}), ',' order by ${table.id}))`,
+  }
+}
+
 /** Действующие платные доступы к модулям курса */
 async function moduleBuyers(tx: Tx, courseId: string, moduleIds: string[]) {
-  if (!moduleIds.length) return 0
+  if (!moduleIds.length) return { count: 0, version: null }
   const [grants] = await tx
-    .select({ count: count() })
+    .select(salesSummary(learnPaidModuleAccess))
     .from(learnPaidModuleAccess)
     .where(
       and(
@@ -156,7 +172,7 @@ async function moduleBuyers(tx: Tx, courseId: string, moduleIds: string[]) {
         ),
       ),
     )
-  return grants?.count ?? 0
+  return grants ?? { count: 0, version: null }
 }
 
 const paidGrantForms = [
@@ -181,8 +197,8 @@ async function paidUnitsLeaving(tx: Tx, course: Course, units: Unit[], lessons: 
         lesson.unitId === unit.id &&
         learnLessonAccess(access, draftLessonAccess(lesson)) === 'locked',
     )
-    const buyers = closed ? await moduleBuyers(tx, course.id, [from]) : 0
-    if (buyers) leaving.push({ title: unit.draft.title, from })
+    if (closed && (await moduleBuyers(tx, course.id, [from])).count)
+      leaving.push({ id: unit.id, title: unit.draft.title, from })
   }
   if (!leaving.length) return undefined
   const titles = new Map(course.published?.modules.map(({ id, title }) => [id, title]))
@@ -193,9 +209,12 @@ async function paidUnitsLeaving(tx: Tx, course: Course, units: Unit[], lessons: 
   const buyers = await moduleBuyers(tx, course.id, [...new Set(leaving.map(({ from }) => from))])
   return {
     status: 409,
-    body: paidAccessLost(
-      `Юниты уходят из купленных модулей: ${named.join(', ')}${rest > 0 ? ` и ещё ${rest}` : ''}. У прежних модулей ${countRu(buyers, paidGrantForms)}: покупатели потеряют эти уроки до конца оплаченного срока, деньги сами не вернутся`,
-    ),
+    body: {
+      salesVersion: draftVersion([leaving, buyers]),
+      ...paidAccessLost(
+        `Юниты уходят из купленных модулей: ${named.join(', ')}${rest > 0 ? ` и ещё ${rest}` : ''}. У прежних модулей ${countRu(buyers.count, paidGrantForms)}: покупатели потеряют эти уроки до конца оплаченного срока, деньги сами не вернутся`,
+      ),
+    },
   } as const
 }
 
@@ -207,7 +226,7 @@ async function unitSales(tx: Tx, courseId: string, unit: Unit) {
   const unitId = unit.id
   const moduleId = unit.published?.moduleId
   const [grants] = await tx
-    .select({ count: count() })
+    .select(salesSummary(learnAccess))
     .from(learnAccess)
     .where(
       and(
@@ -218,7 +237,7 @@ async function unitSales(tx: Tx, courseId: string, unit: Unit) {
       ),
     )
   const [products] = await tx
-    .select({ count: count() })
+    .select(salesSummary(learnProducts))
     .from(learnProducts)
     .where(
       and(
@@ -227,9 +246,11 @@ async function unitSales(tx: Tx, courseId: string, unit: Unit) {
         isNull(learnProducts.archivedAt),
       ),
     )
+  const module = await moduleBuyers(tx, courseId, moduleId ? [moduleId] : [])
   return {
+    version: draftVersion([unitId, moduleId, grants, module, products]),
     paidGrants: grants?.count ?? 0,
-    moduleGrants: await moduleBuyers(tx, courseId, moduleId ? [moduleId] : []),
+    moduleGrants: module.count,
     products: products?.count ?? 0,
   }
 }
@@ -457,7 +478,7 @@ async function changesAfterSeen(
   if (wholeCourse && seen.course !== undefined && courseDraftVersion(course) !== seen.course) {
     changes.push({ path: 'course', title: `Настройки курса «${course.draft.title}»` })
   }
-  if (wholeCourse && seen.order) {
+  if (wholeCourse && (seen.order || units.some((unit) => unit.draftPosition !== null))) {
     const order = units.map(({ key }) => key)
     if (!isDeepStrictEqual(order, seen.order)) {
       changes.push({ path: 'order', title: 'Порядок юнитов' })
@@ -470,9 +491,7 @@ async function changesAfterSeen(
   }
   for (const lesson of lessons) {
     const known = seen.lessons[lesson.key]
-    if (
-      known !== (typeof known === 'number' ? lesson.draftRevision : lessonPublishVersion(lesson))
-    ) {
+    if (known !== lessonPublishVersion(lesson)) {
       changes.push({ path: `lessons.${lesson.key}`, title: lesson.draft.title })
     }
   }
@@ -766,6 +785,13 @@ export function learnAuthoringRepo(db: Db) {
             return lessonChanged
           if (
             scope.access &&
+            scope.revision !== undefined &&
+            scope.seenAccess === undefined &&
+            lesson.draftAccess !== null
+          )
+            return lessonChanged
+          if (
+            scope.access &&
             scope.seenAccess !== undefined &&
             scope.seenAccess !== (draftLessonAccess(lesson) ?? 'inherit')
           )
@@ -775,6 +801,15 @@ export function learnAuthoringRepo(db: Db) {
             .from(learnUnits)
             .where(and(unitsOf(course.id), eq(learnUnits.id, lesson.unitId)))
           if (!unit) return unitMissing
+          // Отдельная публикация урока не применяет черновик доступа юнита.
+          if (
+            scope.access &&
+            scope.seenAccess === 'inherit' &&
+            (scope.unitAccess !== undefined
+              ? scope.unitAccess !== unit.access
+              : lesson.draftAccess === 'inherit' || unit.draftAccess !== null)
+          )
+            return rejected('Доступ юнита изменился. Обновите страницу и проверьте доступ к уроку')
           const issues = learnExerciseSetIssues(
             lesson.draft,
             (course.published ?? course.draft).exerciseSets,
@@ -846,10 +881,12 @@ export function learnAuthoringRepo(db: Db) {
           )
           if (changes.length) return changedSinceSeen(changes)
         }
-        if (scope.paid !== 'confirm') {
-          const leaving = await paidUnitsLeaving(tx, course, units, lessons)
-          if (leaving) return leaving
-        }
+        const leaving = await paidUnitsLeaving(tx, course, units, lessons)
+        if (
+          leaving &&
+          (scope.paid !== 'confirm' || scope.salesVersion !== leaving.body.salesVersion)
+        )
+          return leaving
 
         const byUnit = Map.groupBy(lessons, ({ unitId }) => unitId)
         let unitsChanged = false
@@ -1028,15 +1065,18 @@ export function learnAuthoringRepo(db: Db) {
     },
 
     /**
-     * `paidConfirmed` — владелец видел, сколько платных доступов и товаров заденет удаление. Без
+     * `salesVersion` — владелец видел, сколько платных доступов и товаров заденет удаление. Без
      * подтверждения такое удаление не проходит: покупатели потеряли бы оплаченный материал молча
      */
-    archiveUnit(siteId: string, slug: string, key: string, paidConfirmed = false) {
+    archiveUnit(siteId: string, slug: string, key: string, salesVersion?: string) {
       return edit(siteId, slug, async (tx, course) => {
         const unit = await findUnit(tx, course.id, key)
         if (!unit) return unitMissing
         const sales = await unitSales(tx, course.id, unit)
-        if ((sales.paidGrants || sales.moduleGrants || sales.products) && !paidConfirmed)
+        if (
+          (sales.paidGrants || sales.moduleGrants || sales.products) &&
+          salesVersion !== sales.version
+        )
           return rejected(
             `У юнита ${countRu(sales.paidGrants, paidGrantForms)}, ${countRu(sales.moduleGrants, paidGrantForms)} к модулю и ${countRu(sales.products, ['товар', 'товара', 'товаров'])}. Подтвердите удаление: покупатели потеряют этот материал, товары перестанут продаваться`,
           )

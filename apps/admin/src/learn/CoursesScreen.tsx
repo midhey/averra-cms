@@ -219,21 +219,30 @@ export function CourseScreen({ slug }: { slug: string }) {
       return
     // Публикуется то, что человек видел: изменённое после загрузки оглавления API отклонит
     const seen = publishSeen(course)
-    const send = (paid?: 'confirm') =>
+    const send = (salesVersion?: string) => {
+      const paid = salesVersion ? ('confirm' as const) : undefined
+      let warning: string | undefined
       write.mutate(
-        () =>
-          units
+        async () => {
+          const response = await (units
             ? courseApi['publish-units'].$post({
                 param,
-                json: { ids: units.map(({ key }) => key), seen, paid },
+                json: { ids: units.map(({ key }) => key), seen, paid, salesVersion },
               })
-            : courseApi.publish.$post({ param, json: { seen, paid } }),
+            : courseApi.publish.$post({ param, json: { seen, paid, salesVersion } }))
+          if (response.status === 409) {
+            const body = (await response.clone().json()) as { salesVersion?: string }
+            warning = body.salesVersion
+          }
+          return response
+        },
         {
           onError: async (error) => {
             // Оглавление устарело: показываем свежее, человек проверит правки и опубликует снова
             if (isDraftChanged(error)) void refresh()
             // Юнит уходит из купленного модуля: числа знает сервер, решает владелец
-            if (!(error instanceof ApiRequestError) || error.code !== PAID_ACCESS_CODE) return
+            if (!(error instanceof ApiRequestError) || error.code !== PAID_ACCESS_CODE || !warning)
+              return
             if (
               await confirm({
                 title: 'Забрать уроки у покупателей?',
@@ -241,10 +250,11 @@ export function CourseScreen({ slug }: { slug: string }) {
                 confirmLabel: 'Опубликовать, несмотря на оплаты',
               })
             )
-              send('confirm')
+              send(warning)
           },
         },
       )
+    }
     send()
   }
 
@@ -281,7 +291,10 @@ export function CourseScreen({ slug }: { slug: string }) {
       return
     write.mutate(() =>
       type === 'unit'
-        ? unitApi.$delete({ param: { ...param, id }, query: paid ? { paid: 'confirm' } : {} })
+        ? unitApi.$delete({
+            param: { ...param, id },
+            query: paid && sales ? { paid: 'confirm', salesVersion: sales.version } : {},
+          })
         : lessonApi.$delete({ param: { ...param, id } }),
     )
   }

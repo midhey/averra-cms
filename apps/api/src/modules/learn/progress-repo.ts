@@ -1,9 +1,13 @@
 import {
   applyLearnBatch,
   initialLearnState,
+  type LearnLessonProgress,
   LearnSrsCard,
   type LearnSyncBatch,
   type LearnSyncSnapshot,
+  learnPassedAt,
+  learnPassScore,
+  mergeLearnLesson,
   passedLearnLevels,
 } from '@averra/schema'
 import { and, asc, eq, gt, gte, inArray, isNotNull, lt, or, sql } from 'drizzle-orm'
@@ -282,6 +286,7 @@ async function confirmedCertificates(
       lesson: learnLessons.key,
       score: learnProgress.score,
       completedAt: learnProgress.completedAt,
+      passedAt: learnProgress.passedAt,
     })
     .from(learnProgress)
     .innerJoin(learnLessons, eq(learnLessons.id, learnProgress.lessonId))
@@ -296,8 +301,10 @@ async function confirmedCertificates(
   const passed = new Map(
     outlines.map((outline) => {
       const lessons = Object.fromEntries(
-        rows.flatMap(({ course, lesson, ...attempt }) =>
-          course === outline.slug ? [[lesson, attempt]] : [],
+        rows.flatMap(({ course, lesson, passedAt, ...attempt }) =>
+          course === outline.slug
+            ? [[lesson, { ...attempt, passedAt: passedAt ?? undefined }]]
+            : [],
         ),
       )
       return [outline.slug, passedLearnLevels(outline, lessons)]
@@ -309,10 +316,11 @@ async function confirmedCertificates(
       ? issued[item.course]?.certificates
       : undefined
     const certificates = Object.fromEntries(
-      Object.entries(item.certificates).filter(
-        ([module]) =>
-          (before && Object.hasOwn(before, module)) || passed.get(item.course)?.has(module),
-      ),
+      Object.keys(item.certificates).flatMap((module) => {
+        const issuedAt = before && Object.hasOwn(before, module) ? before[module] : undefined
+        const date = issuedAt ?? passed.get(item.course)?.get(module)
+        return date ? [[module, date]] : []
+      }),
     )
     skipped += Object.keys(item.certificates).length - Object.keys(certificates).length
     return { ...item, certificates }
@@ -328,15 +336,20 @@ async function readState(tx: Tx, student: Student): Promise<LearnSyncSnapshot> {
       lesson: learnLessons.key,
       score: learnProgress.score,
       completedAt: learnProgress.completedAt,
+      passedAt: learnProgress.passedAt,
     })
     .from(learnProgress)
     .innerJoin(learnLessons, eq(learnLessons.id, learnProgress.lessonId))
     .innerJoin(learnCourses, eq(learnCourses.id, learnLessons.courseId))
     .where(and(eq(learnProgress.studentId, student.id), eq(learnCourses.siteId, student.siteId)))
   const courses = new Map(Object.entries(snapshot.state.courses))
-  for (const { course, lesson, score, completedAt } of rows) {
+  for (const { course, lesson, score, completedAt, passedAt } of rows) {
     const progress = courses.get(course) ?? { lessons: {}, certificates: {}, placement: null }
-    progress.lessons[lesson] = { score, completedAt }
+    progress.lessons[lesson] = {
+      score,
+      completedAt,
+      ...(passedAt && passedAt !== completedAt && { passedAt }),
+    }
     courses.set(course, progress)
   }
   const cards = await tx.select().from(learnVocab).where(eq(learnVocab.studentId, student.id))
@@ -478,16 +491,15 @@ async function writeProgress(
   grants: Grant[],
   at: Date,
 ) {
-  const progress = new Map<
-    string,
-    { studentId: string; lessonId: string; score: number; completedAt: string }
-  >()
+  const progress = new Map<string, { studentId: string; lessonId: string } & LearnLessonProgress>()
   let skipped = 0
   // Перенос (LearnSyncBatch.imported): даты старые, доступ сверяем на сейчас, а не на день урока
   const now = at.getTime()
-  for (const { course, lesson, score, completedAt } of batch.lessons ?? []) {
+  for (const { course, lesson, ...result } of batch.lessons ?? []) {
     const target = ids.get(lessonKey(course, lesson))
-    const window = batch.imported ? ([now, now] as const) : lessonWindow(completedAt)
+    const window = batch.imported
+      ? ([now, now] as const)
+      : lessonWindow(learnPassedAt(result) ?? result.completedAt)
     if (!target || !granted(target, grants, ...window)) {
       skipped += 1
       continue
@@ -497,19 +509,27 @@ async function writeProgress(
     progress.set(lessonId, {
       studentId,
       lessonId,
-      score: Math.max(previous?.score ?? 0, score),
-      completedAt:
-        previous && previous.completedAt < completedAt ? previous.completedAt : completedAt,
+      ...mergeLearnLesson(previous, result),
     })
   }
   if (!progress.size) return skipped
   await tx
     .insert(learnProgress)
-    .values([...progress.values()])
+    .values(
+      [...progress.values()].map((item) => ({
+        studentId: item.studentId,
+        lessonId: item.lessonId,
+        score: item.score,
+        completedAt: item.completedAt,
+        passedAt: learnPassedAt(item),
+      })),
+    )
     .onConflictDoUpdate({
       target: [learnProgress.studentId, learnProgress.lessonId],
       set: {
         score: sql`greatest(${learnProgress.score}, excluded.score)`,
+        // У прежних записей день зачёта не хранился отдельно.
+        passedAt: sql`least(coalesce(${learnProgress.passedAt}, case when ${learnProgress.score} >= ${learnPassScore} then ${learnProgress.completedAt} end),excluded.passed_at)`,
         completedAt: sql`least(${learnProgress.completedAt}, excluded.completed_at)`,
       },
     })

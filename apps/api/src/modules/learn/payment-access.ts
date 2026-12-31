@@ -8,6 +8,7 @@ import {
   sites,
 } from '../../db/schema'
 import type { DbOrTx, Tx } from '../../mail/outbox'
+import { productOpensUnit } from './products-repo'
 import { moduleTitle } from './student-access'
 
 export const dayMs = 86_400_000
@@ -75,10 +76,7 @@ async function holdPublishedCourse(
 }
 
 /** Открыт ли ещё купленный материал: курс опубликован, юнит не удалён, модуль есть в курсе. */
-export async function paymentTargetOpen(
-  db: DbOrTx,
-  payment: Pick<Payment, 'siteId' | 'courseId' | 'moduleId' | 'unitId'>,
-) {
+export async function paymentTargetOpen(db: DbOrTx, payment: Payment) {
   const { siteId, courseId, moduleId, unitId } = payment
   const [course] = await db
     .select({ module: moduleId ? moduleTitle(sql`${moduleId}`) : sql<null>`null` })
@@ -91,6 +89,8 @@ export async function paymentTargetOpen(
       ),
     )
   if (!course || (moduleId && course.module === null)) return false
+  if (payment.checkoutUnit)
+    return productOpensUnit(db, payment, payment.checkoutUnit, payment.checkoutLesson)
   if (!unitId) return true
   const [unit] = await db
     .select({ id: learnUnits.id })

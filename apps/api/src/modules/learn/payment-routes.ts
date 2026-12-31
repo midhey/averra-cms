@@ -123,6 +123,16 @@ export function learnPaymentRoutes(
             },
             409,
           )
+        if (result.kind === 'other_pending')
+          return c.json(
+            {
+              error: {
+                code: 'payment_pending',
+                message: 'Уже идёт оплата на другой срок. Попробуй позже',
+              },
+            },
+            409,
+          )
         if (result.kind === 'access_exists')
           return c.json(
             {

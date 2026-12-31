@@ -33,6 +33,7 @@ async function openLesson() {
     slow: undefined as Promise<void> | undefined,
     draft: content('Свет', 'Старое правило'),
     draftRevision: 7,
+    published: undefined as unknown,
     sent: [] as { revision: number; content: ReturnType<typeof content> }[],
   }
   vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) => {
@@ -46,11 +47,16 @@ async function openLesson() {
           {
             key: 'unit',
             draft: { title: 'Юнит' },
+            draftAccess: 'locked',
             access: 'free',
             lessons: [{ id: 'light', draftPosition: null }],
           },
         ],
       })
+    if (pathname === `${lessonPath}/publish`) {
+      server.published = JSON.parse(String(init?.body))
+      return Response.json({ ok: true })
+    }
     if (pathname === lessonPath && init?.method === 'PUT') {
       const sent = JSON.parse(String(init.body))
       server.sent.push(sent)
@@ -104,6 +110,15 @@ async function openLesson() {
 const saveDraft = () => fireEvent.click(screen.getByRole('button', { name: 'Сохранить черновик' }))
 const typeRule = (value: string) =>
   fireEvent.change(screen.getByRole('textbox', { name: /Правило|Текст/ }), { target: { value } })
+
+it('показывает и подтверждает опубликованный доступ юнита при наследовании', async () => {
+  const { server } = await openLesson()
+  expect(screen.getByText('Как у юнита: открыт')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Опубликовать урок' }))
+  await waitFor(() =>
+    expect(server.published).toMatchObject({ access: 'inherit', unitAccess: 'free' }),
+  )
+})
 
 it('после сохранения показывает сохранённый урок, даже если перечитать его не удалось', async () => {
   const { server, title, outline } = await openLesson()

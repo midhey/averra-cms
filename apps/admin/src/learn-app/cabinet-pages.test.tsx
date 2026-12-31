@@ -345,47 +345,119 @@ it('не теряет ответы начатого урока, если фон�
   ).toBe(false)
 })
 
-it('после публикации правок не засчитывает ответ на прежнюю редакцию упражнения', {
-  timeout: cabinetTestTimeout,
-}, async () => {
-  const user = await openCabinet(photo)
-  await user.click(await screen.findByRole('link', { name: `Открыть курс: ${photo.title}` }))
-  await user.click(await screen.findByRole('link', { name: 'Начать курс' }))
-  await screen.findByRole('heading', { name: focusLesson.title })
-  const controls = within(screen.getByRole('navigation', { name: 'Навигация по уроку' }))
-  const finish = () => controls.getByRole('button', { name: 'Завершить урок' }) as HTMLButtonElement
-  await user.click(controls.getByRole('button', { name: 'Дальше' }))
-  await user.click(screen.getByRole('radio', { name: 'Коснуться объекта на экране' }))
-  await user.click(screen.getByRole('button', { name: 'Проверить' }))
-  expect(finish().disabled).toBe(false)
+it.each([
+  'до завершения',
+  'при завершении',
+  'при ошибке сети',
+  'при молчащей сети',
+  'после завершения',
+])(
+  'обновление упражнения %s сохраняет только ответы своей редакции',
+  {
+    timeout: cabinetTestTimeout,
+  },
+  async (when) => {
+    const { studentStore } = await import('./student-store')
+    if (when === 'при завершении') studentStore.update(initialLearnState)
+    const user = await openCabinet(
+      photo,
+      undefined,
+      undefined,
+      when === 'при завершении' ? { personal: [photo] } : undefined,
+    )
+    await user.click(await screen.findByRole('link', { name: `Открыть курс: ${photo.title}` }))
+    await user.click(await screen.findByRole('link', { name: 'Начать курс' }))
+    await screen.findByRole('heading', { name: focusLesson.title })
+    const controls = within(screen.getByRole('navigation', { name: 'Навигация по уроку' }))
+    const finish = () =>
+      controls.getByRole('button', { name: 'Завершить урок' }) as HTMLButtonElement
+    await user.click(controls.getByRole('button', { name: 'Дальше' }))
+    await user.click(screen.getByRole('radio', { name: 'Коснуться объекта на экране' }))
+    await user.click(screen.getByRole('button', { name: 'Проверить' }))
+    expect(finish().disabled).toBe(false)
 
-  // Преподаватель поправил вопрос и верный вариант, id упражнения прежний
-  const updated = {
-    ...focusLesson,
-    blocks: focusLesson.blocks.map((block) =>
-      block.type === 'exercise'
-        ? { ...block, props: { ...block.props, prompt: 'Как подсветить объект?', answer: 1 } }
-        : block,
-    ),
-  }
-  const saved = globalThis.fetch
-  vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) =>
-    String(input).endsWith('/lessons/focus') ? Response.json(updated) : saved(input, init),
-  )
-  await cabinetQuery?.refetchQueries()
-  expect(await screen.findByText('Как подсветить объект?')).toBeTruthy()
-  const option = screen.getByRole('radio', {
-    name: 'Коснуться объекта на экране',
-  }) as HTMLInputElement
-  expect(option).toMatchObject({ checked: false, disabled: false })
-  expect(finish().disabled).toBe(true)
+    // Преподаватель поправил вопрос и верный вариант, id упражнения прежний
+    const updated = {
+      ...focusLesson,
+      blocks: focusLesson.blocks.map((block) =>
+        block.type === 'exercise'
+          ? { ...block, props: { ...block.props, prompt: 'Как подсветить объект?', answer: 1 } }
+          : block,
+      ),
+    }
+    const saved = globalThis.fetch
+    let requests = 0
+    const network = Promise.withResolvers<Response>()
+    vi.stubGlobal('fetch', async (input: string | URL, init?: RequestInit) => {
+      if (!String(input).endsWith('/lessons/focus')) return saved(input, init)
+      requests++
+      if (when === 'при ошибке сети' || when === 'при молчащей сети') return network.promise
+      return Response.json(when === 'после завершения' && requests === 1 ? focusLesson : updated)
+    })
+    if (when === 'при ошибке сети') {
+      await user.click(finish())
+      await user.click(finish())
+      expect(requests).toBe(1)
+      network.reject(new TypeError('Нет сети'))
+      expect(await screen.findByText('Верно: 1 из 1 ответа')).toBeTruthy()
+      expect(studentStore.getSnapshot().state.xp).toBe(17)
+      expect(studentStore.getSnapshot().state.courses.photo?.lessons.focus).toMatchObject({
+        score: 1,
+      })
+      return
+    }
+    if (when === 'при молчащей сети') {
+      await user.click(finish())
+      // Пока ответа нет, ученик видит, что нажатие принято
+      expect(finish().getAttribute('aria-busy')).toBe('true')
+      // Ответа так и нет: кнопка не должна остаться «мёртвой», урок засчитан по загруженной редакции
+      expect(await screen.findByText('Верно: 1 из 1 ответа', {}, { timeout: 5_000 })).toBeTruthy()
+      expect(requests).toBe(1)
+      expect(studentStore.getSnapshot().state.courses.photo?.lessons.focus).toMatchObject({
+        score: 1,
+      })
+      return
+    }
+    if (when === 'после завершения') {
+      await user.click(finish())
+      expect(await screen.findByText('Верно: 1 из 1 ответа')).toBeTruthy()
+      await cabinetQuery?.refetchQueries()
+      await waitFor(() =>
+        expect(
+          cabinetQuery
+            ?.getQueryCache()
+            .find({ queryKey: ['learn', 'lesson', photo.slug], exact: false })?.state.data,
+        ).toMatchObject({ blocks: updated.blocks }),
+      )
+      expect(screen.getByText('Верно: 1 из 1 ответа')).toBeTruthy()
+      expect(screen.getByText('100%')).toBeTruthy()
+      expect(screen.getAllByText('+17 XP')).toHaveLength(2)
+      return
+    }
+    const before = studentStore.getSnapshot()
+    if (when === 'при завершении') await user.click(finish())
+    else await cabinetQuery?.refetchQueries()
+    expect(await screen.findByText('Как подсветить объект?')).toBeTruthy()
+    const option = screen.getByRole('radio', {
+      name: 'Коснуться объекта на экране',
+    }) as HTMLInputElement
+    expect(option).toMatchObject({ checked: false, disabled: false })
+    expect(finish().disabled).toBe(true)
+    if (when === 'при завершении') {
+      expect(before.studentId).toBeTruthy()
+      expect(studentStore.getSnapshot().pending).toBe(before.pending)
+      expect(studentStore.getSnapshot().state.courses.photo?.lessons.focus).toBeUndefined()
+      expect(studentStore.next(before.studentId ?? '')?.batch.lessons).toEqual([])
+      return
+    }
 
-  await user.click(option)
-  await user.click(screen.getByRole('button', { name: 'Проверить' }))
-  await user.click(finish())
-  const { studentStore } = await import('./student-store')
-  expect(studentStore.getSnapshot().state.courses.photo?.lessons.focus?.score).toBe(0)
-})
+    await user.click(option)
+    await user.click(screen.getByRole('button', { name: 'Проверить' }))
+    await user.click(finish())
+    await screen.findByText('Верно: 0 из 1 ответа')
+    expect(studentStore.getSnapshot().state.courses.photo?.lessons.focus?.score).toBe(0)
+  },
+)
 
 it('объясняет пустой словарь и показывает неделю с границей месяца и правилами XP', {
   timeout: cabinetTestTimeout,

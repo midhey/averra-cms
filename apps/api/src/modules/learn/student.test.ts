@@ -11,6 +11,7 @@ import {
 } from '@averra/schema'
 import { eq, getTableColumns, sql } from 'drizzle-orm'
 import { beforeEach, describe, expect, it } from 'vitest'
+import { DEV_AUTH_SECRET } from '../../config'
 import {
   learnAccess,
   learnAttempts,
@@ -31,6 +32,7 @@ import { dailyMailLimits } from '../../mail/daily-limits'
 import { mailboxKey } from '../../mail/mailbox-key'
 import { memoryMailer } from '../../mail/memory-mailer'
 import { createTestApiForTest, sendQueue, type TestApi, testOrigins } from '../../testing'
+import { createAccountAuth, deriveAccountSecret } from '../accounts/auth'
 import { INVITES_PER_ADDRESS, INVITES_PER_INVITER } from '../invitations/routes'
 import { sitesRepo } from '../sites/repo'
 import { importLearnCourses } from './import'
@@ -649,6 +651,55 @@ describe('Вход и данные ученика', () => {
     expect((await request('/me/export')).status).toBe(401)
   })
 
+  it.each(['ученик', 'администратор'])(
+    'старые сессии не открывают новую учёбу после удаления (%s)',
+    async (who) => {
+      const first = await login()
+      const second = await login()
+      await api.db
+        .update(siteUsers)
+        .set({ consentAt: new Date() })
+        .where(eq(siteUsers.email, email))
+      const owner = await api.loginAs('owner')
+      await api.db
+        .update(sites)
+        .set({ settings: { cabinet: { enabled: true } } })
+        .where(eq(sites.id, api.demoSiteId))
+      const accounts = createAccountAuth(api.db, {
+        origin: testOrigins.site,
+        cookieName: 'averra_account',
+        secure: true,
+        secret: await deriveAccountSecret(DEV_AUTH_SECRET),
+        codeMinutes: 10,
+      })
+      const site = await api.db.transaction((tx) =>
+        accounts.signIn(tx, { siteId: api.demoSiteId, email }, new Request(testOrigins.site)),
+      )
+      const profile = () =>
+        api.app.request('/api/account/profile', {
+          headers: { cookie: site.cookie.split(';')[0] ?? '' },
+        })
+      expect((await profile()).status).toBe(200)
+      const removed =
+        who === 'ученик'
+          ? await request('/me/account', 'DELETE', { studentId: first.id }, first.cookie)
+          : await api.app.request(`/api/sites/${api.demoSiteId}/learn/students/${first.id}`, {
+              method: 'DELETE',
+              headers: owner.headers,
+            })
+      expect(removed.status).toBe(200)
+      const fresh = await login()
+      expect(fresh.id).not.toBe(first.id)
+      for (const { cookie } of [second, first]) {
+        for (const path of ['/me/state', '/me/export'])
+          expect((await request(path, 'GET', undefined, cookie)).status).toBe(401)
+      }
+      expect((await request('/me/state', 'GET', undefined, fresh.cookie)).status).toBe(200)
+      expect((await profile()).status).toBe(200)
+      expect(await api.db.select({ id: siteSessions.id }).from(siteSessions)).toHaveLength(2)
+    },
+  )
+
   it('изолирует сессии админки и кабинета, экспортирует и полностью удаляет аккаунт', async () => {
     const owner = await api.loginAs('owner')
     const { id, cookie } = await login()
@@ -682,6 +733,76 @@ describe('Вход и данные ученика', () => {
       [],
     )
   })
+
+  it('хранит день зачёта отдельно от первой попытки и сверяет с ним дату сертификата', async () => {
+    const levels = structuredClone(course)
+    const unit = levels.units[0]
+    if (!unit) throw new Error('Нет юнита')
+    unit.content.moduleId = 'a1'
+    unit.lessons = unit.lessons.slice(0, 1)
+    levels.units = [unit]
+    await importLearnCourses(api.db, api.demoSiteId, [levels])
+    const { id } = await login()
+    const repo = learnProgressRepo(api.db, 180)
+    const send = (score: number, completedAt: string) =>
+      repo.sync(api.demoSiteId, id, {
+        id: crypto.randomUUID(),
+        lessons: [{ course: 'english', lesson: 'first', score, completedAt }],
+      })
+    await send(0.4, '2026-01-01')
+    await send(1, '2026-01-10')
+    await send(0.6, '2026-01-07')
+    await repo.sync(api.demoSiteId, id, {
+      id: crypto.randomUUID(),
+      courses: [{ course: 'english', certificates: { a1: '2026-01-01' }, placement: null }],
+    })
+    const state = (await repo.state(api.demoSiteId, id))?.snapshot.state
+    expect(state?.courses.english).toMatchObject({
+      lessons: { first: { score: 1, completedAt: '2026-01-01', passedAt: '2026-01-07' } },
+      certificates: { a1: '2026-01-07' },
+    })
+  })
+
+  it.each([false, true])(
+    'после перепубликации сохраняет ранее пройденный урок и ответ (перенос — %s)',
+    async (imported) => {
+      const edited = structuredClone(course)
+      const unit = edited.units[1]
+      const task = unit?.lessons[0]?.content.blocks[1]
+      if (!unit || task?.type !== 'exercise' || task.props.type !== 'choice')
+        throw new Error('Нет задания')
+      unit.access = 'free'
+      await importLearnCourses(api.db, api.demoSiteId, [edited])
+      const { id, cookie } = await login()
+      const result = { course: 'english', lesson: 'third' }
+      const batch = {
+        id: crypto.randomUUID(),
+        ...(imported && { imported: 'file' }),
+        lessons: [{ ...result, score: 1, completedAt: '2026-01-10' }],
+        attempts: [
+          {
+            ...result,
+            id: crypto.randomUUID(),
+            exercise: 'choice',
+            answer: 0,
+            correct: true,
+            answeredAt: new Date().toISOString(),
+          },
+        ],
+      }
+      task.props.answer = 1
+      await importLearnCourses(api.db, api.demoSiteId, [edited])
+      const response = await request('/me/sync', 'POST', { studentId: id, batch }, cookie)
+      expect(response.status).toBe(200)
+      expect(await response.json()).toMatchObject({ skipped: 0 })
+      expect(await api.db.select().from(learnAttempts)).toHaveLength(1)
+      const repo = learnProgressRepo(api.db, 180)
+      expect(
+        (await repo.state(api.demoSiteId, id))?.snapshot.state.courses.english?.lessons.third
+          ?.score,
+      ).toBe(1)
+    },
+  )
 
   it('применяет один пакет один раз, объединяет лучшие баллы и последние версии карточек', async () => {
     await importLearnCourses(api.db, api.demoSiteId, [course])

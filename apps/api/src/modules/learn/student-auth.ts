@@ -4,7 +4,7 @@ import {
   learnConsentText,
   learnRegistrationConsent,
 } from '@averra/schema'
-import { and, eq, inArray, isNotNull, isNull, lt, or } from 'drizzle-orm'
+import { and, eq, gte, inArray, isNull, lt, or } from 'drizzle-orm'
 import { hashVerificationIdentifier } from '../../auth/password-reset'
 import type { SecretBox } from '../../crypto/secret-box'
 import type { Db } from '../../db/client'
@@ -13,6 +13,7 @@ import {
   learnPayments,
   learnStudents,
   mailOutbox,
+  siteSessions,
   siteUsers,
 } from '../../db/schema'
 import { type DbOrTx, enqueueMail, type Tx } from '../../mail/outbox'
@@ -121,7 +122,7 @@ export function createLearnAuth(
     request: Request,
     invitation: Awaited<ReturnType<typeof findInvitation>>,
   ) {
-    const { user, cookie } = await accounts.signIn(
+    const { user, cookie, sessionId } = await accounts.signIn(
       tx,
       {
         siteId,
@@ -147,6 +148,10 @@ export function createLearnAuth(
           .where(eq(learnStudents.userId, user.id))
           .returning({ id: learnStudents.id })
     if (!student) throw new Error('Нет записи ученика')
+    await tx
+      .update(siteSessions)
+      .set({ registrationId: student.id })
+      .where(eq(siteSessions.id, sessionId))
     if (invitation) await acceptInvitation(tx, invitation, student.id, now)
     const profile = { id: student.id, email: user.email, name: user.name }
     return { status: 'ok', profile, cookie } as const
@@ -242,13 +247,28 @@ export function createLearnAuth(
     /** Есть ли в запросе cookie кабинета (одна, по точному имени). Действует ли — решает student */
     hasSession: accounts.hasSession,
     async student(request: Request, siteId: string) {
-      const user = await accounts.session(request, siteId)
-      if (!user) return undefined
+      const session = await accounts.sessionWithId(request, siteId)
+      if (!session) return undefined
+      const { user, sessionId } = session
       // Аккаунт сайта без записи ученика для Learn — гость: согласия Learn он не давал
       const [student] = await db
         .select({ id: learnStudents.id })
         .from(learnStudents)
-        .where(eq(learnStudents.userId, user.id))
+        .innerJoin(siteSessions, eq(siteSessions.userId, learnStudents.userId))
+        .where(
+          and(
+            eq(learnStudents.userId, user.id),
+            eq(siteSessions.id, sessionId),
+            or(
+              eq(siteSessions.registrationId, learnStudents.id),
+              // Прежние сессии общих аккаунтов не помечены. Они годятся лишь для прежней регистрации.
+              and(
+                isNull(siteSessions.registrationId),
+                gte(siteSessions.createdAt, learnStudents.createdAt),
+              ),
+            ),
+          ),
+        )
       if (!student) return undefined
       const now = new Date()
       await db
@@ -306,17 +326,13 @@ async function eraseStudent(
     .where(and(eq(learnStudents.id, studentId), eq(learnStudents.siteId, siteId)))
     .for('update')
   if (!account) return false
+  await tx.delete(siteSessions).where(eq(siteSessions.registrationId, studentId))
   // Ссылка на чек может раскрывать данные ученика даже после отвязки платежа от аккаунта.
+  // Блокируем и платежи без ссылки до отвязки: чек могут отметить прямо сейчас.
   await tx
     .update(learnPayments)
     .set({ receiptUrl: null })
-    .where(
-      and(
-        eq(learnPayments.studentId, studentId),
-        eq(learnPayments.siteId, siteId),
-        isNotNull(learnPayments.receiptUrl),
-      ),
-    )
+    .where(and(eq(learnPayments.studentId, studentId), eq(learnPayments.siteId, siteId)))
   await tx.delete(learnStudents).where(eq(learnStudents.id, studentId))
   await tx
     .delete(learnInvitations)

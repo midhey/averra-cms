@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-import type { LearnSyncBatch } from '@averra/schema'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { applyLearnBatch, type LearnSyncBatch } from '@averra/schema'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { LearnRequestError, LearnVersionError, learnAccount } from './api'
 import { studentStore } from './student-store'
 import { retryDelay, syncFailureStatus, syncStudent, unsavedNote } from './sync'
@@ -14,6 +14,27 @@ vi.mock('./api', async (importOriginal) => {
 const profile = { id: '8c14a850-081b-4537-9e1c-c4c976bf0308', email: 'a@example.test', name: '' }
 const sync = vi.mocked(learnAccount.sync)
 const state = vi.mocked(learnAccount.state)
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+async function rejectFile(...paths: string[]) {
+  const { learnAccount } = await vi.importActual<typeof import('./api')>('./api')
+  vi.stubGlobal('fetch', async () =>
+    Response.json(
+      {
+        error: {
+          code: 'validation',
+          message: 'Данные не прошли проверку',
+          issues: paths.map((path) => ({ path, message: 'Недопустимое значение' })),
+        },
+      },
+      { status: 400 },
+    ),
+  )
+  return learnAccount.sync
+}
 
 beforeEach(() => {
   window.localStorage.clear()
@@ -44,30 +65,106 @@ it('отклонённый проверкой пакет не держит оч�
   expect(sync).toHaveBeenCalledTimes(2)
 })
 
-it('сервер откатили на версию без переноса файла: перенос уходит прибавкой и не теряется', async () => {
-  const account = emptySnapshot()
-  account.state.xp = 20
-  state.mockResolvedValue({ profile, snapshot: account, etag: '"v1"' })
+it('при откате API оба устройства сохраняют один файл до поддержки слияния по максимуму', async () => {
+  let server = emptySnapshot()
+  server.state.xp = 20
+  const day = '2026-01-05'
+  const initial = server
+  const devices: Record<string, string>[] = []
+  const oldSync = await rejectFile('batch.imported')
+  let compatible = false
+  sync.mockImplementation(async (_id: string, batch: LearnSyncBatch) => {
+    if (!compatible && batch.imported === 'file') return oldSync(_id, batch)
+    server = applyLearnBatch(server, batch)
+    return { ok: true }
+  })
+  state.mockImplementation(async () => ({ profile, snapshot: server, etag: '"v1"' }))
+  for (let i = 0; i < 2; i++) {
+    localStorage.clear()
+    studentStore.close(profile.id)
+    studentStore.importGuest({ ...emptySnapshot().state, xp: 100, activity: { [day]: 80 } })
+    studentStore.open(profile.id)
+    studentStore.receive(profile.id, initial)
+    studentStore.migrate(true)
+    await expect(syncStudent()).rejects.toMatchObject({ status: 400 })
+    devices.push(
+      Object.fromEntries(
+        Array.from({ length: localStorage.length }, (_, index) => {
+          const key = localStorage.key(index) ?? ''
+          return [key, localStorage.getItem(key) ?? '']
+        }),
+      ),
+    )
+  }
+  expect(server.state.xp).toBe(20)
+  compatible = true
+  for (const device of devices) {
+    localStorage.clear()
+    for (const [key, value] of Object.entries(device)) localStorage.setItem(key, value)
+    studentStore.refresh()
+    expect(studentStore.getSnapshot().pending).toBe(1)
+    await syncStudent()
+    expect(studentStore.getSnapshot().pending).toBe(0)
+  }
+  expect(server.state).toMatchObject({ xp: 100, activity: { [day]: 80 } })
+})
+
+function enqueueFile() {
   studentStore.close(profile.id)
   studentStore.importGuest({ ...emptySnapshot().state, xp: 100 })
   studentStore.open(profile.id)
-  studentStore.receive(profile.id, account)
   studentStore.migrate(true)
   studentStore.update((current) => ({ ...current, xp: current.xp + 17 }))
-  const accepted: LearnSyncBatch[] = []
-  sync.mockImplementation(async (_id: string, batch: LearnSyncBatch) => {
-    // Схема 0.21: imported — только true
-    if (batch.imported === 'file') throw new LearnRequestError(400)
-    accepted.push(batch)
-    return { ok: true }
-  })
-  await syncStudent(false)
-  expect(accepted.map((batch) => [batch.imported, batch.stats?.xp])).toEqual([
-    [true, 80],
-    [undefined, 17],
-  ])
-  expect(studentStore.getSnapshot()).toMatchObject({ pending: 0, unsaved: 0, state: { xp: 117 } })
-})
+}
+
+it.each([['batch.stats.xp'], ['batch.imported', 'batch.stats.xp']])(
+  'ошибка данных файла не мешает отправить последующий опыт (%s)',
+  async (...paths) => {
+    enqueueFile()
+    const invalid = await rejectFile(...paths)
+    sync.mockImplementation(async (_id, batch) => {
+      if (batch.imported === 'file') return invalid(_id, batch)
+      return { ok: true }
+    })
+    await syncStudent()
+    expect(studentStore.getSnapshot()).toMatchObject({ pending: 0, unsaved: 1 })
+    expect(sync.mock.calls.at(-1)?.[1].stats?.xp).toBe(17)
+  },
+)
+
+it.each([false, true])(
+  'сбой прибавки перед файлом не меняет порядок счётчиков (сбой всех запросов — %s)',
+  async (outage) => {
+    studentStore.update((current) => ({ ...current, xp: current.xp + 5 }))
+    const first = studentStore.next(profile.id)?.batch.id
+    enqueueFile()
+    let server = emptySnapshot()
+    sync.mockImplementation(async (_id, batch) => {
+      if (outage || batch.id === first) throw new LearnRequestError(500)
+      server = applyLearnBatch(server, batch)
+      return { ok: true }
+    })
+    state.mockImplementation(async () => ({ profile, snapshot: server, etag: undefined }))
+    for (let i = 0; i < 4 && studentStore.getSnapshot().pending; i++) {
+      await syncStudent().catch((error) => expect(error).toMatchObject({ status: 500 }))
+    }
+    if (outage) {
+      expect(studentStore.getSnapshot()).toMatchObject({
+        pending: 3,
+        unsaved: 0,
+        state: { xp: 117 },
+      })
+      expect(studentStore.next(profile.id)?.batch.id).toBe(first)
+    } else {
+      expect(studentStore.getSnapshot()).toMatchObject({
+        pending: 0,
+        unsaved: 1,
+        state: { xp: 117 },
+      })
+      expect(server.state.xp).toBe(117)
+    }
+  },
+)
 
 it('пакет с устойчивой 500 уходит в конец очереди и отклоняется, когда другие проходят', async () => {
   const bad = queueTwo()
