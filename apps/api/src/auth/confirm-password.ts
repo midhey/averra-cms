@@ -1,3 +1,4 @@
+import { INVALID_PASSWORD_CODE } from '@averra/schema'
 import { isAPIError } from 'better-auth/api'
 import { createRateLimiter } from '../rate-limit'
 import type { SessionUser } from './access'
@@ -38,7 +39,7 @@ const wrongPassword: PasswordRefusal = {
   status: 403,
   body: {
     error: {
-      code: 'invalid_password',
+      code: INVALID_PASSWORD_CODE,
       message: WRONG_PASSWORD,
       issues: [{ path: 'currentPassword', message: WRONG_PASSWORD }],
     },

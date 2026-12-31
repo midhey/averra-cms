@@ -1,4 +1,9 @@
-import { type LeadStatus, type MailTemplateText, pageSlugParam } from '@averra/schema'
+import {
+  INVALID_PASSWORD_CODE,
+  type LeadStatus,
+  type MailTemplateText,
+  pageSlugParam,
+} from '@averra/schema'
 import { MutationCache, type Query, type QueryClient, queryOptions } from '@tanstack/react-query'
 import { api } from './api'
 import { ApiRequestError, apiRequestError } from './errors'
@@ -693,6 +698,9 @@ export function adminMutations(onError: (error: unknown) => void) {
     onError(error, _variables, _result, _mutation, { client }) {
       onError(error)
       if (!(error instanceof ApiRequestError) || error.status !== 403) return
+      // Неверный пароль — тоже 403, но права прежние. Запрос «кто вошёл» читают экраны: сброс
+      // на миг прятал форму, и поле пароля с ошибкой теряло фокус
+      if (error.code === INVALID_PASSWORD_CODE) return
       resetAccess(client)
       void client.invalidateQueries({
         predicate: ({ queryKey }) => queryKey[0] === 'sites' && queryKey.length === 2,
