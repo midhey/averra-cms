@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from '@tanstack/react-router'
+import { useNavigate, useRouter } from '@tanstack/react-router'
 import { signOut } from '../auth'
 import { confirmLeaving } from '../forms/leave-guard'
 import { switchUser } from '../queries'
@@ -11,16 +11,27 @@ import { switchUser } from '../queries'
 export function useLogout() {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
+  const router = useRouter()
   return useMutation({
     mutationFn: async () => {
       if (!(await confirmLeaving())) return false
-      await signOut()
-      return true
-    },
-    onSuccess: async (left) => {
-      if (!left) return
-      await switchUser(queryClient, false)
-      await navigate({ to: '/login', search: {}, ignoreBlocker: true })
+      // До ответа нельзя начать другую правку. Блокируем также «Назад» в браузере.
+      const unblock = router.history.block({ blockerFn: () => true })
+      const root = document.body
+      const wasInert = root.inert
+      const stopInput = (event: Event) => event.preventDefault()
+      root.inert = true
+      root.addEventListener('beforeinput', stopInput, true)
+      try {
+        await signOut()
+        await switchUser(queryClient, false)
+        await navigate({ to: '/login', search: {}, ignoreBlocker: true })
+        return true
+      } finally {
+        root.removeEventListener('beforeinput', stopInput, true)
+        root.inert = wasInert
+        unblock()
+      }
     },
   })
 }

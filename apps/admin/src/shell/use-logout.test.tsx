@@ -72,3 +72,35 @@ it('«Всё сохранено» пропадает с новой правко�
   expect(screen.getByText('Не сохранена одна карточка')).toBeTruthy()
   expect(screen.queryByText('Всё сохранено')).toBeNull()
 })
+
+it.each([200, 500])(
+  'во время выхода нельзя изменить форму или перейти на другой экран, ответ %i',
+  async (status) => {
+    const reply = Promise.withResolvers<Response>()
+    const fetch = vi.fn(() => reply.promise)
+    vi.stubGlobal('fetch', fetch)
+    const { router } = await render()
+    const user = userEvent.setup()
+    const field = screen.getByLabelText<HTMLInputElement>('Поле')
+    if (status === 500) await user.type(field, 'Текст')
+    const before = field.value
+    await user.click(screen.getByRole('button', { name: 'Выйти' }))
+    if (before) await user.click(await screen.findByRole('button', { name: 'Уйти без сохранения' }))
+    await waitFor(() => expect(fetch).toHaveBeenCalled())
+    try {
+      await user.type(field, '!')
+      expect(field.value).toBe(before)
+      if (!before) router.history.push('/pages')
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(router.history.location.pathname).toBe('/')
+    } finally {
+      reply.resolve(Response.json({}, { status }))
+    }
+    if (status === 200) await waitFor(() => expect(router.state.location.pathname).toBe('/login'))
+    else {
+      await waitFor(() => expect(document.body.inert).toBeFalsy())
+      await user.type(field, '!')
+      expect(field.value).toBe('Текст!')
+    }
+  },
+)
