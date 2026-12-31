@@ -117,6 +117,8 @@ describe('настройки SMTP: правки не пропадают', () => 
           settings: { maxAttempts: 5, retentionDays: 30 },
           templates: [],
         })
+      if (path === '/api/mail/smtp/check')
+        return Response.json({ ok: true, steps: [], checkToken: 'checked' })
       if (path !== '/api/mail/smtp') return Response.json([])
       if (init?.method !== 'PUT') return Response.json(smtp)
       const { host, fromName } = JSON.parse(String(init.body))
@@ -153,6 +155,16 @@ describe('настройки SMTP: правки не пропадают', () => 
     expect(
       screen.getByRole('button', { name: 'Сохранить' }).getAttribute('aria-disabled'),
     ).toBeNull()
+  })
+
+  it('проверка сохранённого пароля устаревает при смене версии SMTP', async () => {
+    const { queryClient, field, user } = await open()
+    await user.type(field('Куда отправить проверочное письмо'), 'test@example.ru')
+    await user.click(screen.getByRole('button', { name: 'Проверить подключение' }))
+    await screen.findByText(/Подключение работает/)
+    smtp = view({ updatedAt: '2026-12-04T10:00:00.000Z' })
+    await queryClient.invalidateQueries({ queryKey: queryKeys.mailSmtp })
+    await vi.waitFor(() => expect(screen.queryByText(/Подключение работает/)).toBeNull())
   })
 
   it('поменяли в другом окне: чистая форма берёт новое, правки остаются до выбора', {

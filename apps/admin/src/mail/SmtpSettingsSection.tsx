@@ -152,7 +152,8 @@ function SmtpSettingsForm({
   const unsaved =
     form.password !== '' || JSON.stringify(settings) !== JSON.stringify(settingsOf(formOf(base)))
   useReportUnsaved(unsaved)
-  const fingerprint = checkedFingerprint(form, to)
+  // Даже при тех же открытых полях в другом окне могли заменить сохранённый пароль.
+  const fingerprint = JSON.stringify([smtp.settings?.updatedAt, checkedFingerprint(form, to)])
   const checkIsFresh = checked?.ok === true && checked.fingerprint === fingerprint
 
   function update<K extends keyof SmtpForm>(name: K, value: SmtpForm[K]) {
