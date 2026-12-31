@@ -4,6 +4,7 @@ import {
   LearnSrsCard,
   type LearnSyncBatch,
   type LearnSyncSnapshot,
+  passedLearnLevels,
 } from '@averra/schema'
 import { and, asc, eq, gt, gte, inArray, isNotNull, lt, or, sql } from 'drizzle-orm'
 import type { Db } from '../../db/client'
@@ -26,7 +27,7 @@ import {
 import type { Tx } from '../../mail/outbox'
 import { sha256 } from '../../secrets'
 import { cleanupAccounts } from '../accounts/repo'
-import { effectiveLessonAccess } from './repo'
+import { effectiveLessonAccess, learnRepo } from './repo'
 import { moduleGrantTables, publishedUnitModule } from './student-access'
 
 const dayMs = 86_400_000
@@ -257,6 +258,66 @@ async function writeStats(tx: Tx, student: Student, batch: LearnSyncBatch) {
       .update(siteUsers)
       .set({ name, updatedAt: new Date() })
       .where(eq(siteUsers.id, student.userId))
+}
+
+/**
+ * Сертификаты пакета, которые есть за что выдать. Кабинет выдаёт их по своему прогрессу, а часть его
+ * уроков API мог не принять (закрытый урок без доступа): сверяем с сохранёнными уроками тем же
+ * правилом, что у кабинета. Выданные раньше остаются, даже если в уровень потом добавили уроки
+ */
+async function confirmedCertificates(
+  tx: Tx,
+  student: Student,
+  courses: NonNullable<LearnSyncBatch['courses']>,
+) {
+  const slugs = courses.flatMap(({ course, certificates }) =>
+    Object.keys(certificates).length > 0 ? [course] : [],
+  )
+  if (slugs.length === 0) return { courses, skipped: 0 }
+  const issued = (await readStats(tx, student)).state.courses
+  const outlines = await learnRepo(tx).publishedOutlines(student.siteId, slugs)
+  const rows = await tx
+    .select({
+      course: learnCourses.slug,
+      lesson: learnLessons.key,
+      score: learnProgress.score,
+      completedAt: learnProgress.completedAt,
+    })
+    .from(learnProgress)
+    .innerJoin(learnLessons, eq(learnLessons.id, learnProgress.lessonId))
+    .innerJoin(learnCourses, eq(learnCourses.id, learnLessons.courseId))
+    .where(
+      and(
+        eq(learnProgress.studentId, student.id),
+        eq(learnCourses.siteId, student.siteId),
+        inArray(learnCourses.slug, slugs),
+      ),
+    )
+  const passed = new Map(
+    outlines.map((outline) => {
+      const lessons = Object.fromEntries(
+        rows.flatMap(({ course, lesson, ...attempt }) =>
+          course === outline.slug ? [[lesson, attempt]] : [],
+        ),
+      )
+      return [outline.slug, passedLearnLevels(outline, lessons)]
+    }),
+  )
+  let skipped = 0
+  const kept = courses.map((item) => {
+    const before = Object.hasOwn(issued, item.course)
+      ? issued[item.course]?.certificates
+      : undefined
+    const certificates = Object.fromEntries(
+      Object.entries(item.certificates).filter(
+        ([module]) =>
+          (before && Object.hasOwn(before, module)) || passed.get(item.course)?.has(module),
+      ),
+    )
+    skipped += Object.keys(item.certificates).length - Object.keys(certificates).length
+    return { ...item, certificates }
+  })
+  return { courses: kept, skipped }
 }
 
 async function readState(tx: Tx, student: Student): Promise<LearnSyncSnapshot> {
@@ -679,9 +740,12 @@ export function learnProgressRepo(
                 )
             : []
           const slugs = new Set(valid.map(({ slug }) => slug))
-          const courses = changes.courses?.filter(({ course }) => slugs.has(course))
-          skipped += (changes.courses?.length ?? 0) - (courses?.length ?? 0)
-          await writeStats(tx, student, { ...changes, courses })
+          const published = changes.courses?.filter(({ course }) => slugs.has(course))
+          skipped += (changes.courses?.length ?? 0) - (published?.length ?? 0)
+          // После записи уроков: сертификат и последний урок уровня приходят и одним пакетом
+          const confirmed = published && (await confirmedCertificates(tx, student, published))
+          skipped += confirmed?.skipped ?? 0
+          await writeStats(tx, student, { ...changes, courses: confirmed?.courses })
         }
         const cutoff = attemptCutoff(now, retentionDays)
         const attempts = (changes.attempts ?? []).flatMap(

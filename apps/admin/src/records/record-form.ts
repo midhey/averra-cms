@@ -1,7 +1,7 @@
 import {
+  type CustomField,
   isEmptyRecordValue,
   isPhotoField,
-  knownRecordValues,
   type PageSeo,
   photoField,
   type RecordField,
@@ -9,6 +9,7 @@ import {
   recordValuesSchema,
   shortTextField,
   stableJson,
+  typedRecordValues,
 } from '@averra/schema'
 import { z } from 'zod'
 import type { FieldErrors } from '../forms/field-errors'
@@ -139,14 +140,64 @@ export const errorsAfterEdit = (
   seo: withoutFields(seo, changedKeys(before.seo, after.seo)),
 })
 
+type Fields = readonly (RecordField | CustomField)[]
+type Values = Record<string, unknown>
+
+const isValues = (value: unknown): value is Values =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
 /**
  * Форма без полей, которых у типа уже нет: их убрали, пока запись была открыта. API такие значения
- * не принимает, а поправить их на экране негде
+ * не принимает, а поправить их на экране негде. Недописанное в нынешних полях остаётся как есть
  */
 export const formWithin = (fields: readonly RecordField[], form: RecordForm): RecordForm => ({
   ...form,
-  values: knownRecordValues(fields, form.values),
+  values: typedRecordValues(fields, form.values),
 })
+
+/**
+ * Значения вместе с прежними значениями убранных полей — на всех уровнях: поле могли убрать и из
+ * группы, и из пунктов списка. В базу эти значения не уходят: по ним видно, что правка пропадёт
+ */
+function withRemoved(fields: Fields, before: unknown, next: Values): Values {
+  if (!isValues(before)) return next
+  const known = new Map(fields.map((field) => [field.name, field]))
+  const removed = Object.entries(before).filter(([name]) => !known.has(name))
+  const kept = Object.entries(next).map(([name, value]) => {
+    const field = known.get(name)
+    if (field?.type === 'group' && isValues(value)) {
+      return [name, withRemoved(field.fields, before[name], value)]
+    }
+    if (field?.type === 'repeater' && Array.isArray(value)) {
+      return [name, itemsWithRemoved(field.fields, before[name], value)]
+    }
+    return [name, value]
+  })
+  return Object.fromEntries([...removed, ...kept])
+}
+
+/**
+ * Пункты списка с убранными полями прежних. Своего id у пункта нет: прежний узнаётся по тому, что в
+ * нём осталось (соседний могли удалить или передвинуть), а изменённый — по месту
+ */
+function itemsWithRemoved(fields: Fields, before: unknown, next: readonly unknown[]): unknown[] {
+  const was = Array.isArray(before) ? before : []
+  const content = (item: unknown) => stableJson(typedRecordValues(fields, item))
+  const keys = was.map(content)
+  const free = new Set(was.keys())
+  const same = next.map((item, index) => {
+    const key = content(item)
+    const at =
+      free.has(index) && keys[index] === key ? index : [...free].find((i) => keys[i] === key)
+    if (at !== undefined) free.delete(at)
+    return at
+  })
+  return next.map((item, index) => {
+    if (!isValues(item)) return item
+    const at = same[index] ?? (free.has(index) ? index : undefined)
+    return withRemoved(fields, at === undefined ? undefined : was[at], item)
+  })
+}
 
 /** Новая форма вместе со значениями убранных полей из прежней: на экране они уже не правятся */
 export function keepRemoved(
@@ -154,9 +205,7 @@ export function keepRemoved(
   before: RecordForm,
   next: RecordForm,
 ): RecordForm {
-  const names = new Set(fields.map(({ name }) => name))
-  const removed = Object.entries(before.values).filter(([name]) => !names.has(name))
-  return { ...next, values: { ...Object.fromEntries(removed), ...next.values } }
+  return { ...next, values: withRemoved(fields, before.values, next.values) }
 }
 
 /**
@@ -178,20 +227,64 @@ export function droppedEdits(
   )
 }
 
-/** Правки в полях, которых у типа больше нет: сохранить их некуда, но скопировать дать надо */
+type LostEdit = { label: string; text: string | undefined }
+
+const plainText = (value: unknown) =>
+  typeof value === 'string' || typeof value === 'number' ? String(value) : undefined
+
+/**
+ * typed и saved — значения одного уровня: сама запись, группа или все пункты списка разом. У пунктов
+ * нет id, а поле убирают у всех сразу, поэтому в списке правка — значение, которого в сохранённых
+ * пунктах не было: удалённый или добавленный пункт сам по себе правкой убранного поля не считается
+ */
+function lostIn(
+  opened: Fields,
+  fields: Fields,
+  typed: readonly unknown[],
+  saved: readonly unknown[],
+  path: readonly string[],
+  listed: boolean,
+): LostEdit[] {
+  const now = new Map(fields.map((field) => [field.name, field]))
+  const cells = (rows: readonly unknown[], name: string) =>
+    rows.map((row) => (isValues(row) ? row[name] : undefined))
+  return opened.flatMap((field): LostEdit[] => {
+    const inner = [...path, field.label]
+    const typedCells = cells(typed, field.name)
+    const savedCells = cells(saved, field.name)
+    const current = now.get(field.name)
+    if (!current) {
+      const had = new Set(savedCells.map((cell) => stableJson(cell)))
+      const edited = typedCells.filter(
+        (cell) => !had.has(stableJson(cell)) && !(listed && isEmptyRecordValue(cell)),
+      )
+      if (edited.length === 0) return []
+      const texts = edited.flatMap((cell) => plainText(cell) ?? []).filter((text) => text !== '')
+      return [{ label: inner.join(' → '), text: texts.join('; ') || undefined }]
+    }
+    if (field.type === 'group' && current.type === 'group') {
+      return lostIn(field.fields, current.fields, typedCells, savedCells, inner, listed)
+    }
+    if (field.type === 'repeater' && current.type === 'repeater') {
+      const items = (all: readonly unknown[]) =>
+        all.flatMap((cell) => (Array.isArray(cell) ? cell : []))
+      return lostIn(field.fields, current.fields, items(typedCells), items(savedCells), inner, true)
+    }
+    return []
+  })
+}
+
+/**
+ * Правки в полях, которых у типа больше нет, — на всех уровнях: сохранить их некуда, но скопировать
+ * дать надо. Поле внутри группы или списка зовётся по пути: «Условия → Цена»
+ */
 export function lostEdits(
   opened: readonly RecordField[],
   fields: readonly RecordField[],
   form: RecordForm,
   saved: RecordForm,
-): { label: string; text: string | undefined }[] {
-  const names = new Set(fields.map(({ name }) => name))
-  return opened.flatMap(({ name, label }) => {
-    const value = form.values[name]
-    if (names.has(name) || stableJson(value) === stableJson(saved.values[name])) return []
-    const text = typeof value === 'string' || typeof value === 'number' ? String(value) : undefined
-    return [{ label, text }]
-  })
+): LostEdit[] {
+  return lostIn(opened, fields, [form.values], [saved.values], [], false)
 }
 
 /** Мешает ли что-то сохранить черновик: пределы длины и вид значений, а не пустые поля */

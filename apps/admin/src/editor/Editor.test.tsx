@@ -163,8 +163,9 @@ describe('полоса редактора', () => {
     await user.type(screen.getByLabelText('Заголовок страницы'), '!')
     await user.click(screen.getByRole('button', { name: 'Опубликовать' }))
     await vi.waitFor(() => expect(sent).toHaveLength(2))
-    expect(sent[0]?.body.updatedAt).toBe(published.updatedAt)
-    expect(sent[1]?.body).toEqual({ updatedAt: '2026-10-13T08:00:00.000Z' })
+    // Вместе с версией — id самой страницы: на её адрес могла встать другая с той же версией
+    expect(sent[0]?.body).toMatchObject({ updatedAt: published.updatedAt, page: published.id })
+    expect(sent[1]?.body).toEqual({ updatedAt: '2026-10-13T08:00:00.000Z', page: published.id })
   })
 
   it('черновик поменяли в другом месте: 409 и «Загрузить свежую версию»', async () => {

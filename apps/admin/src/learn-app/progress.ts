@@ -1,10 +1,12 @@
 import {
   cabinetAchievements,
+  isLearnLevel,
   type LearnAchievementCondition,
   type LearnAchievementId,
   type LearnCabinetAchievement,
   type LearnCabinetTheme,
   learnPassScore,
+  passedLearnLevels,
 } from '@averra/schema'
 import type { CatalogCourse, CourseOutline, PublishedLesson } from './api'
 import { daysBetween } from './dates'
@@ -29,12 +31,9 @@ export function lessonAttempt(lessons: CourseProgress['lessons'], id: string) {
   return Object.hasOwn(lessons, id) ? lessons[id] : undefined
 }
 
-export function isLevel(
+export const isLevel = (
   module: CourseModule,
-): module is CourseModule & { level: NonNullable<CourseModule['level']> } {
-  // У треков EnglishBook поле level задаёт рекомендацию, а ключ не является уровнем CEFR.
-  return module.level !== undefined && module.id === module.level.toLowerCase()
-}
+): module is CourseModule & { level: NonNullable<CourseModule['level']> } => isLearnLevel(module)
 
 export function courseHasVocabulary(course: Pick<CourseOutline, 'hasVocabulary' | 'exerciseSets'>) {
   return course.hasVocabulary ?? course.exerciseSets.includes('language')
@@ -260,17 +259,10 @@ export function closestAchievement(
  * устройствах, где бы сертификат ни появился. Выданные сертификаты и их даты не меняются
  */
 function withCertificates(course: CatalogCourse, progress: CourseProgress): CourseProgress {
-  const byModule = unitsByModule(course.units ?? [])
   const earned: CourseProgress['certificates'] = {}
-  for (const module of course.modules) {
-    if (!isLevel(module) || progress.certificates[module.id]) continue
-    const lessons = (byModule.get(module.id) ?? []).flatMap((unit) => unit.lessons)
-    const { done, total } = lessonsProgress(lessons, progress)
-    if (total === 0 || done < total) continue
-    earned[module.id] = lessons.reduce((last, { id }) => {
-      const day = lessonAttempt(progress.lessons, id)?.completedAt ?? ''
-      return day > last ? day : last
-    }, '')
+  // Правило общее с API: сертификат, который кабинет выдал бы иначе, сервер не сохранил бы
+  for (const [module, day] of passedLearnLevels(course, progress.lessons)) {
+    if (!progress.certificates[module]) earned[module] = day
   }
   if (!Object.keys(earned).length) return progress
   return { ...progress, certificates: { ...progress.certificates, ...earned } }

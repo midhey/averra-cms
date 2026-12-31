@@ -2265,35 +2265,74 @@ restore_fail() {
   fail "$3"
 }
 
+# Не закончено ли восстановление с таким итогом: шло, когда оборвалось, или кончилось неудачей с
+# базой из бэкапа
+restore_left_unfinished() {
+  case "$1" in
+    *'"result":"in-progress"'* | *'"result":"failed"'*'"dbRestored":true'*) return 0 ;;
+  esac
+  return 1
+}
+
+# Вернуть на диск итог прошлого восстановления как был. Код 1 — не записался
+restore_keep_mark() {
+  write_state restore-last.json "$1" && sync && return 0
+  say "Итог восстановления не записался в $STATE_DIR: нет места на диске или папка только для чтения"
+  return 1
+}
+
+# restore_untouched_fail <прежний итог> <причина для состояния> <сообщение> — после этой попытки
+# база та же, что до неё: не менялась или вернулась. Прошлое восстановление не закончено — его итог
+# возвращается: с итогом «не удалось, база прежняя» пропало бы имя его страховочного дампа, а бэкапы
+# пошли бы поверх неразобранных данных
+restore_untouched_fail() {
+  if restore_left_unfinished "$1"; then
+    restore_keep_mark "$1" || true
+    fail "$3"
+  fi
+  restore_fail false "$2" "$3"
+}
+
 # Восстановление во внешнюю базу: без новой базы и переименований (CREATEDB нет). Дамп сначала
 # проверяется во временном контейнере, потом API останавливается, снимается страховочный дамп
 # текущей базы, и дамп бэкапа грузится в ту же базу одной транзакцией. Не прошло — база прежняя;
 # API не поднялся — страховочный дамп возвращается той же транзакцией. Медиатека — как у своей
 # базы. Страховочный дамп удаляется только после успеха: до него он — путь назад
 restore_external() {
-  local dir="$1" name="$2" safety code=0 problem
+  local dir="$1" name="$2" safety code=0 problem previous
+  # Повтор поверх незаконченного восстановления — выход из него (restore_cmd). Но пока эта попытка
+  # базу не заменила, незаконченным остаётся прошлое: его итог читается до restore_begin и
+  # возвращается при неудаче, иначе пропали бы имя его страховочного дампа и запрет на бэкапы
+  previous="$(cat "$STATE_DIR/restore-last.json" 2>/dev/null || true)"
   restore_begin backup "$name"
   step 'Проверяю дамп: восстанавливаю во временный контейнер PostgreSQL (рабочая база не тронута)'
   if ! verify_dump "$dir/db.dump" "$(manifest_number "$dir" migrations)" "$(manifest_number "$dir" tables)"; then
     drop_media_stage
-    restore_fail false 'дамп бэкапа не восстановился во временный контейнер: ничего не менялось' \
+    restore_untouched_fail "$previous" 'дамп бэкапа не восстановился во временный контейнер: ничего не менялось' \
       'дамп не восстановился во временный контейнер: рабочие база и медиатека не тронуты'
   fi
   step 'Останавливаю API и снимаю страховочный дамп текущей базы'
-  if ! restore_mark in-progress false; then
+  # Итог незаконченного восстановления остаётся, пока не снят новый страховочный дамп: в нём имя
+  # прежнего. Переписываем его как есть — это та же проверка, что запись идёт
+  if restore_left_unfinished "$previous"; then
+    restore_keep_mark "$previous" || code=1
+  else
+    restore_mark in-progress false || code=1
+  fi
+  if [[ $code -ne 0 ]]; then
     drop_media_stage
     fail 'без записи об итоге восстановление не начинается: ничего не менялось'
   fi
   if ! compose stop api; then
     drop_media_stage
     compose up -d api >/dev/null 2>&1 || true
-    restore_fail false 'API не остановился: ничего не менялось' 'API не остановился: ничего не менялось'
+    restore_untouched_fail "$previous" 'API не остановился: ничего не менялось' 'API не остановился: ничего не менялось'
   fi
   safety="$(safety_dump_path before-restore)"
   if ! save_safety_dump "$safety"; then
     drop_media_stage
     compose up -d api >/dev/null 2>&1 || true
-    restore_fail false 'страховочный дамп текущей базы не снялся: ничего не менялось' \
+    restore_untouched_fail "$previous" 'страховочный дамп текущей базы не снялся: ничего не менялось' \
       'страховочный дамп текущей базы не снялся (база не ответила?): ничего не менялось'
   fi
   RESTORE_SAFETY="$safety"
@@ -2301,7 +2340,7 @@ restore_external() {
   if ! restore_mark in-progress false; then
     drop_media_stage
     compose up -d api >/dev/null 2>&1 || true
-    restore_fail false 'имя страховочного дампа не записалось: ничего не менялось' \
+    restore_untouched_fail "$previous" 'имя страховочного дампа не записалось: ничего не менялось' \
       'без записи о страховочном дампе база не заменяется: ничего не менялось'
   fi
   say "Страховочный дамп текущей базы: $safety"
@@ -2310,7 +2349,7 @@ restore_external() {
   if ! load_dump "$dir/db.dump"; then
     drop_media_stage
     compose up -d api >/dev/null 2>&1 || true
-    restore_fail false 'база не восстановилась — транзакция откатилась, рабочие база и медиатека прежние' \
+    restore_untouched_fail "$previous" 'база не восстановилась — транзакция откатилась, рабочие база и медиатека прежние' \
       "база не восстановилась — транзакция откатилась, рабочие база и медиатека прежние. Страховочный дамп: $safety (удалится со старыми бэкапами)"
   fi
   # База уже из бэкапа: оборвётся дальше — «Состояние» скажет, что прежняя — в страховочном дампе
@@ -2330,7 +2369,7 @@ restore_external() {
         "медиатека не подменилась (прежняя на месте), и прежнюю базу вернуть не вышло: база — из бэкапа $name, прежняя — в страховочном дампе $safety (averra.sh restore-dump $safety). API остановлен"
     RESTORE_RETURNING=false
     up_after_rollback
-    restore_fail false 'медиатека не подменилась — прежние база и медиатека на месте' \
+    restore_untouched_fail "$previous" 'медиатека не подменилась — прежние база и медиатека на месте' \
       "медиатека не подменилась — прежние база и медиатека на месте. Страховочный дамп: $safety (удалится со старыми бэкапами)"
   fi
   step 'Очищаю собранные сайты: API соберёт их заново из восстановленных базы и медиатеки'
@@ -2355,7 +2394,7 @@ restore_external() {
     RESTORE_KEEP_ASIDE=false
     clear_sites || true
     up_after_rollback
-    restore_fail false "$problem — прежние база и медиатека на месте${SITES_PROBLEM:+; $SITES_PROBLEM}" \
+    restore_untouched_fail "$previous" "$problem — прежние база и медиатека на месте${SITES_PROBLEM:+; $SITES_PROBLEM}" \
       "$problem — прежние база и медиатека на месте. Страховочный дамп: $safety (удалится со старыми бэкапами).$(sites_note)"
   fi
   # Прежние данные не удаляются сразу: ошибку в выборе бэкапа можно исправить, пока не вышел срок
@@ -2440,18 +2479,6 @@ restore_dump_up() {
   fi
 }
 
-# restore_dump_fail <прежний итог> <причина для состояния> <сообщение> — база не заменена. Прошлое
-# восстановление не закончено — его итог возвращается: с итогом «не удалось, база прежняя» бэкапы
-# пошли бы поверх неразобранных данных
-restore_dump_fail() {
-  case "$1" in
-    *'"result":"in-progress"'* | *'"result":"failed"'*'"dbRestored":true'*)
-      write_state restore-last.json "$1" || true
-      fail "$3"
-      ;;
-  esac
-  restore_fail false "$2" "$3"
-}
 
 # Вернуть во внешнюю базу дамп-файл (страховочный дамп прерванного восстановления или отката):
 # тоже со своим страховочным дампом и одной транзакцией. Медиатека меняется, только если дамп —
@@ -2504,31 +2531,31 @@ cmd_restore_dump() {
   fi
   step 'Проверяю дамп во временном контейнере PostgreSQL'
   verify_dump "$file" '' '' ||
-    restore_dump_fail "$previous" 'дамп не восстановился во временный контейнер: база не тронута' \
+    restore_untouched_fail "$previous" 'дамп не восстановился во временный контейнер: база не тронута' \
       'дамп не восстановился во временный контейнер: база не тронута'
   # Не выйдет до замены базы — API запускается, только если работал: остановить его могло прошлое
   # восстановление, после которого прежняя медиатека ещё не на месте
   ! grep -qx api <<<"$(compose ps --status running --services 2>/dev/null)" || was_up=1
   restore_mark in-progress false || fail 'без записи об итоге база не заменяется: ничего не менялось'
   compose stop api ||
-    restore_dump_fail "$previous" 'API не остановился: база не тронута' 'API не остановился: база не тронута'
+    restore_untouched_fail "$previous" 'API не остановился: база не тронута' 'API не остановился: база не тронута'
   safety="$(safety_dump_path before-restore)"
   if ! save_safety_dump "$safety"; then
     restore_dump_up $was_up
-    restore_dump_fail "$previous" 'страховочный дамп текущей базы не снялся: база не тронута' \
+    restore_untouched_fail "$previous" 'страховочный дамп текущей базы не снялся: база не тронута' \
       'страховочный дамп текущей базы не снялся: база не тронута'
   fi
   RESTORE_SAFETY="$safety"
   if ! restore_mark in-progress false; then
     restore_dump_up $was_up
-    restore_dump_fail "$previous" 'имя страховочного дампа не записалось: база не тронута' \
+    restore_untouched_fail "$previous" 'имя страховочного дампа не записалось: база не тронута' \
       'без записи о страховочном дампе база не заменяется: ничего не менялось'
   fi
   say "Страховочный дамп текущей базы: $safety"
   step 'Загружаю дамп в базу (одной транзакцией)'
   if ! load_dump "$file"; then
     restore_dump_up $was_up
-    restore_dump_fail "$previous" 'дамп не загрузился — транзакция откатилась, база прежняя' \
+    restore_untouched_fail "$previous" 'дамп не загрузился — транзакция откатилась, база прежняя' \
       "дамп не загрузился — транзакция откатилась, база прежняя. Страховочный дамп: $safety"
   fi
   restore_state in-progress true

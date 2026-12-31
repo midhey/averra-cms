@@ -55,7 +55,8 @@ export function revisionsRepo(db: Db) {
 
     async find(siteId: string, slug: string, revisionId: string) {
       const [row] = await db
-        .select({ ...summary, content: pageRevisions.content })
+        // pageId — страница версии: по этому адресу к записи черновика может стоять уже другая
+        .select({ ...summary, content: pageRevisions.content, pageId: pageRevisions.pageId })
         .from(pageRevisions)
         .innerJoin(pages, page)
         .leftJoin(users, user)

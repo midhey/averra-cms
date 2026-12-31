@@ -674,6 +674,49 @@ describe('старая вкладка', () => {
     expect(snapshot.pageMoves).toEqual([{ from: 'uslugi/ceny', to: 'ceny' }])
   })
 
+  it('на адрес удалённого раздела поднялась вложенная с той же версией: чужая вкладка её не трогает', async () => {
+    await add('a', { title: 'Раздел', publish: false })
+    await add('a/a', { title: 'Статья', publish: false })
+    // Страницы одного импорта создаются одной транзакцией: время правки у них общее
+    const same = new Date('2026-12-01T10:00:00.000Z')
+    await db.update(pages).set({ updatedAt: same }).where(eq(pages.siteId, demoSiteId))
+    const opened = await rowOf('a')
+    const version = { updatedAt: same.toISOString(), page: opened.id }
+    expect((await send('DELETE', `${pageUrl('a')}?page=${opened.id}`)).status).toBe(204)
+    const risen = await rowOf('a')
+    expect(risen).toMatchObject({ title: 'Статья', updatedAt: same })
+
+    // Вкладка с удалённым разделом: адрес и версия совпали, страница — нет
+    const draft = { title: 'Раздел, правка', content: { blocks: [cta('/')] } }
+    const saved = await send('PUT', pageUrl('a'), { ...draft, ...version })
+    expect(saved.status).toBe(409)
+    expect(await messageOf(saved)).toContain('удалили или перенесли')
+    const published = await send('POST', `${pageUrl('a')}/publish`, version)
+    expect(published.status).toBe(409)
+    expect(await rowOf('a')).toMatchObject({
+      title: 'Статья',
+      draft: { blocks: [] },
+      published: null,
+    })
+    expect(requested).toEqual([])
+
+    // Вкладка с самой статьёй сохраняет и публикует её по новому адресу без спора
+    const own = { updatedAt: same.toISOString(), page: risen.id }
+    const next = await ok<{ updatedAt: string }>(
+      await send('PUT', pageUrl('a'), { ...draft, ...own }),
+    )
+    await ok(
+      await send('POST', `${pageUrl('a')}/publish`, { updatedAt: next.updatedAt, page: risen.id }),
+    )
+    expect(await rowOf('a')).toMatchObject({
+      title: 'Раздел, правка',
+      publishedTitle: 'Раздел, правка',
+    })
+    // Без версии id сверяется тоже: страницу при этом не создают заново
+    const other = await send('PUT', pageUrl('a'), { ...draft, page: opened.id })
+    expect(other.status).toBe(409)
+  })
+
   it('на адрес удалённого раздела поднялась вложенная: второе подтверждение её не удаляет', async () => {
     await add('a', { title: 'Раздел', publish: false })
     await add('a/a', { title: 'Статья', publish: false })
@@ -852,6 +895,31 @@ describe('заявка со старой вкладки, когда прежни
       expect((await submit(seenAt)).status).toBe(303)
     }
     expect((await saved()).map((lead) => lead.pageId)).toEqual([copy.id, copy.id])
+  })
+
+  it('документ политики перенесли: заявка записывает адрес, который видел посетитель', async () => {
+    const withPolicy = (consentText: string) => {
+      const block = formOf(consentText)
+      return { ...block, props: { ...block.props, policyUrl: '/politika' } }
+    }
+    await add('politika', { title: 'Политика' })
+    await add('docs')
+    await add('zapis', { title: 'Запись', blocks: [withPolicy('Согласие')] })
+    const { publishedAt } = await rowOf('zapis')
+    // Ссылку в опубликованной форме перенос правит на месте: ни времени публикации, ни версии в
+    // истории он не меняет
+    await ok(await move('politika', { parent: 'docs', segment: 'politika' }))
+    expect(await rowOf('zapis')).toMatchObject({ publishedAt })
+    expect((await submit(publishedAt)).status).toBe(303)
+    expect(await saved()).toMatchObject([
+      { consentText: 'Согласие', consentPolicyUrl: '/docs/politika', pageVersion: 1 },
+    ])
+
+    // Вкладка прежней публикации — по-прежнему со своим согласием из истории
+    await db.delete(leads).where(eq(leads.siteId, demoSiteId))
+    await add('zapis', { title: 'Запись', blocks: [withPolicy('Согласие новое')] })
+    expect((await submit(publishedAt)).status).toBe(303)
+    expect(await saved()).toMatchObject([{ consentText: 'Согласие', pageVersion: 1 }])
   })
 
   it('на прежнем адресе страница без формы — заявка не теряется', async () => {

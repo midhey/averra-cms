@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { z } from 'zod'
 import { features, hero } from './blocks'
 import { PageTitle } from './page'
 import { setupZodMessages } from './zod-messages'
@@ -23,5 +24,21 @@ describe('сообщения об ошибках', () => {
 
   it('объясняют ограничения списков', () => {
     expect(messages(features.props.safeParse({ items: [] }))).toEqual(['Минимум элементов: 1'])
+  })
+
+  it('число, набранное с пробелом или буквой, и нецелое в целом поле', () => {
+    expect(messages(z.number().safeParse('1 500'))).toEqual([
+      'Нужно число: только цифры, без пробелов и букв',
+    ])
+    expect(messages(z.int().safeParse('12 м'))).toEqual([
+      'Нужно число: только цифры, без пробелов и букв',
+    ])
+    expect(messages(z.int().safeParse(12.5))).toEqual(['Нужно целое число'])
+  })
+
+  it('обязательный текст, которого ещё нет, — тоже пустое поле', () => {
+    expect(messages(z.object({ href: z.string() }).safeParse({}))).toEqual([
+      'Поле не может быть пустым',
+    ])
   })
 })

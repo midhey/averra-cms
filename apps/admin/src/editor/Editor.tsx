@@ -480,13 +480,20 @@ export function Editor({
       return { ok: true, body: { title, content } }
     },
     saveRequest: async (body: { title: string; content: PageContent }) => {
-      const res = await pageApi.$put({ param, json: { ...body, updatedAt: version.current } })
+      // page — id открытой страницы: на её адрес могла встать другая с той же версией черновика
+      const res = await pageApi.$put({
+        param,
+        json: { ...body, updatedAt: version.current, page: page.id },
+      })
       if (res.status !== 200) throw await apiRequestError(res)
       return res.json()
     },
     savedBody: (saved) => ({ title: saved.title, content: saved.draft }),
     publishRequest: async () => {
-      const res = await pageApi.publish.$post({ param, json: { updatedAt: version.current } })
+      const res = await pageApi.publish.$post({
+        param,
+        json: { updatedAt: version.current, page: page.id },
+      })
       if (res.status !== 200) throw await apiRequestError(res)
       return res.json()
     },
@@ -711,7 +718,7 @@ export function Editor({
       created.sent.add(stableJson({ title, content }))
       const saved = await pagesApi[':slug'].$put({
         param: { siteId: site.id, slug: pageSlugParam(created.slug) },
-        json: { title, content, updatedAt: created.updatedAt },
+        json: { title, content, updatedAt: created.updatedAt, page: created.id },
       })
       if (saved.status !== 200) throw await apiRequestError(saved)
       createdCopy.current = undefined

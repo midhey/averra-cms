@@ -329,8 +329,9 @@ export function sitesRepo(db: Db | Tx) {
     /**
      * Меняет черновик только существующей страницы. Нет такой — undefined. expected — версия
      * черновика (updatedAt), которую видел редактор: другая — тоже undefined, черновик не меняется.
-     * Сверка и запись — одним UPDATE, так что правка между ними не проскочит. 'media' — картинку
-     * черновика успели удалить из медиатеки, ничего не записано
+     * Сверка и запись — одним UPDATE, так что правка между ними не проскочит. seen — id страницы,
+     * которую видел редактор: по адресу уже другая — тоже undefined, даже если версия совпала.
+     * 'media' — картинку черновика успели удалить из медиатеки, ничего не записано
      */
     updateDraft(
       siteId: string,
@@ -338,12 +339,13 @@ export function sitesRepo(db: Db | Tx) {
       title: string,
       content: PageContent,
       expected?: string,
+      seen?: string,
     ) {
       return writeWithMedia(siteId, content, async (tx) => {
         const [page] = await tx
           .update(pages)
           .set({ title, draft: content, updatedAt: new Date() })
-          .where(and(pageIs(siteId, slug), expected ? draftVersionIs(expected) : undefined))
+          .where(and(pageIs(siteId, slug), seenPageIs(expected, seen)))
           .returning()
         return page
       })
@@ -353,8 +355,8 @@ export function sitesRepo(db: Db | Tx) {
      * Публикация — копия черновика и заголовка в опубликованную версию плюс запись в историю.
      * Одна транзакция: публикации без версии в истории (и наоборот) не бывает
      */
-    publish(siteId: string, slug: string, actor: Actor, expected?: string) {
-      return db.transaction((tx) => publishPage(tx, siteId, slug, actor, expected))
+    publish(siteId: string, slug: string, actor: Actor, expected?: string, seen?: string) {
+      return db.transaction((tx) => publishPage(tx, siteId, slug, actor, expected, seen))
     },
 
     /** Сайты, у которых есть опубликованные страницы: их сайт на сервере должен быть собран */
@@ -399,8 +401,16 @@ function draftVersionIs(expected: string) {
 }
 
 /**
+ * По адресу та самая страница той самой версии. Версия одна не отличит страницу от вставшей на её
+ * адрес: у страниц одного импорта время правки общее, а перенос его не меняет
+ */
+const seenPageIs = (expected?: string, seen?: string) =>
+  and(expected ? draftVersionIs(expected) : undefined, seen ? eq(pages.id, seen) : undefined)
+
+/**
  * Публикация из админки и первоначального импорта пишет одинаковую историю. expected — версия
- * черновика, которую видел редактор: другая — undefined, на сайт ничего не уходит
+ * черновика, которую видел редактор, seen — id самой страницы: другая версия или другая страница
+ * по этому адресу — undefined, на сайт ничего не уходит
  */
 export async function publishPage(
   tx: Tx,
@@ -408,6 +418,7 @@ export async function publishPage(
   slug: string,
   actor?: Actor,
   expected?: string,
+  seen?: string,
 ) {
   const [page] = await tx
     .update(pages)
@@ -416,13 +427,7 @@ export async function publishPage(
       publishedTitle: sql`${pages.title}`,
       publishedAt: new Date(),
     })
-    .where(
-      and(
-        eq(pages.siteId, siteId),
-        eq(pages.slug, slug),
-        expected ? draftVersionIs(expected) : undefined,
-      ),
-    )
+    .where(and(eq(pages.siteId, siteId), eq(pages.slug, slug), seenPageIs(expected, seen)))
     .returning()
   if (!page) return undefined
   const { published, publishedTitle, publishedAt } = page

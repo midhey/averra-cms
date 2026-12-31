@@ -361,15 +361,19 @@ export function isEmptyRecordValue(value: unknown): boolean {
   return isObject(value) && Object.values(value).every(isEmptyRecordValue)
 }
 
-/** Подходит ли сохранённое значение виду поля — без пределов: длинный текст человек ещё сократит */
-function sameKind(field: RecordField | CustomField, value: unknown): boolean {
+/**
+ * Подходит ли значение виду поля — без пределов: длинный текст человек ещё сократит. typing —
+ * значение из формы, которую сейчас заполняют: недописанное число там ещё текст («-», «1 5»), а у
+ * ссылки может не быть адреса
+ */
+function sameKind(field: RecordField | CustomField, value: unknown, typing: boolean): boolean {
   switch (field.type) {
     case 'text':
     case 'textarea':
     case 'select':
       return typeof value === 'string'
     case 'number':
-      return typeof value === 'number'
+      return typeof value === 'number' || (typing && typeof value === 'string')
     case 'boolean':
       return typeof value === 'boolean'
     case 'relation':
@@ -377,7 +381,7 @@ function sameKind(field: RecordField | CustomField, value: unknown): boolean {
     case 'image':
       return isObject(value) && 'mediaId' in value
     case 'link':
-      return isObject(value) && 'href' in value
+      return isObject(value) && (typing || 'href' in value)
     case 'group':
       return isObject(value)
     case 'repeater':
@@ -385,28 +389,44 @@ function sameKind(field: RecordField | CustomField, value: unknown): boolean {
   }
 }
 
-/**
- * Сохранённые значения полей, которые у типа есть сейчас, — то, что отдаёт API. Значения удалённых
- * полей и другого вида наружу не выходят, на всех уровнях
- */
-export function knownRecordValues(
+function valuesOfKind(
   fields: readonly (RecordField | CustomField)[],
-  stored: unknown,
+  values: unknown,
+  typing: boolean,
 ): Values {
-  if (!isObject(stored)) return {}
+  if (!isObject(values)) return {}
   return Object.fromEntries(
     fields.flatMap((field) => {
-      const value = stored[field.name]
-      if (value === undefined || !sameKind(field, value)) return []
-      if (field.type === 'group') return [[field.name, knownRecordValues(field.fields, value)]]
+      const value = values[field.name]
+      if (value === undefined || !sameKind(field, value, typing)) return []
+      if (field.type === 'group') return [[field.name, valuesOfKind(field.fields, value, typing)]]
       if (field.type === 'repeater') {
         const items = value as unknown[]
-        return [[field.name, items.map((item) => knownRecordValues(field.fields, item))]]
+        return [[field.name, items.map((item) => valuesOfKind(field.fields, item, typing))]]
       }
       return [[field.name, value]]
     }),
   )
 }
+
+/**
+ * Сохранённые значения полей, которые у типа есть сейчас, — то, что отдаёт API. Значения удалённых
+ * полей и другого вида наружу не выходят, на всех уровнях
+ */
+export const knownRecordValues = (
+  fields: readonly (RecordField | CustomField)[],
+  stored: unknown,
+): Values => valuesOfKind(fields, stored, false)
+
+/**
+ * Значения формы записи — только полей, которые у типа есть сейчас. В отличие от сохранённых,
+ * недописанное остаётся: отфильтруй его — и поле стиралось бы под руками («1 500» стало бы «00»).
+ * Что в поле не число, скажет проверка черновика
+ */
+export const typedRecordValues = (
+  fields: readonly (RecordField | CustomField)[],
+  typed: unknown,
+): Values => valuesOfKind(fields, typed, true)
 
 /**
  * Значения для записи в базу: присланные — целиком, а от прежних остаются только значения полей,

@@ -250,6 +250,12 @@ function RecordEditor({ siteId, siteUrl, access, type, record }: RecordEditorPro
     }),
     onFailure(error, action) {
       if (isDraftChanged(error)) return draftChangedNotice(error)
+      // Отказать могли из-за вложенного поля, которое убрали из типа, пока запись открыта (такое
+      // сервер молча не пропускает). Экран перечитывает тип: набранное в убранном поле уходит в
+      // предупреждение, а не остаётся ошибкой, с которой запись не сохранить
+      if (error instanceof ApiRequestError && error.issues.length > 0) {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.recordTypes(siteId) })
+      }
       showErrors(error instanceof ApiRequestError ? recordErrors(error.issues) : { ...noErrors })
       const text = messageOf(error)
       return {
