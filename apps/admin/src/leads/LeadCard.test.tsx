@@ -1,7 +1,10 @@
 // @vitest-environment happy-dom
+import { QueryClient, QueryClientProvider, useSuspenseQuery } from '@tanstack/react-query'
 import { cleanup, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { Suspense } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { adminMutations, leadQuery, leadsQuery } from '../queries'
 import { renderWithRouter } from '../test/render-with-router'
 import { LeadCard } from './LeadCard'
 
@@ -31,6 +34,47 @@ const lead = (email: string) => ({
 })
 
 describe('LeadCard', () => {
+  it('отказ на смену состояния скрывает карточку и список до повторного чтения', async () => {
+    const item = lead('maria@example.ru')
+    let denied = false
+    const pending = Promise.withResolvers<Response>()
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      if (init?.method === 'PATCH') {
+        denied = true
+        return Response.json(
+          { error: { code: 'forbidden', message: 'Нет доступа' } },
+          { status: 403 },
+        )
+      }
+      if (denied) return pending.promise
+      return Response.json(String(input).endsWith(item.id) ? item : { items: [item] })
+    })
+    function Open() {
+      const { data: list } = useSuspenseQuery(leadsQuery(site.id))
+      const { data: card } = useSuspenseQuery(leadQuery(site.id, item.id))
+      return (
+        <>
+          <p>{list.items[0]?.formTitle}</p>
+          <LeadCard site={site} lead={card} status={undefined} />
+        </>
+      )
+    }
+    const queryClient = new QueryClient({ mutationCache: adminMutations(() => {}) })
+    await renderWithRouter(
+      <QueryClientProvider client={queryClient}>
+        <Suspense fallback="Обновляем">
+          <Open />
+        </Suspense>
+      </QueryClientProvider>,
+    )
+    await screen.findByText('maria@example.ru')
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Отметить обработанной' }))
+    await screen.findByText('Обновляем')
+    expect(screen.queryByRole('article', { name: 'Мария' })).toBeNull()
+    expect(queryClient.getQueryData(leadQuery(site.id, item.id).queryKey)).toBeUndefined()
+    expect(queryClient.getQueryData(leadsQuery(site.id).queryKey)).toBeUndefined()
+  })
+
   it('показывает источник, кампанию, страницу и домен Referer', async () => {
     await renderWithRouter(
       <LeadCard

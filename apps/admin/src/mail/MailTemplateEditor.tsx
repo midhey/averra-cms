@@ -35,7 +35,13 @@ export function MailTemplateEditor({
     action: Action,
     text: MailTemplateText,
     version: string,
-  ) => Promise<Preview | { version: string; published?: MailTemplateText | null } | null>
+  ) => Promise<
+    | Preview
+    | ({ version: string } & Partial<
+        Pick<EditableMailTemplate, 'published' | 'publishedBy' | 'publishedAt'>
+      >)
+    | null
+  >
   /** Свежий шаблон с сервера: после 409 «черновик изменили» — «Загрузить свежую версию» */
   onReload?: () => Promise<EditableMailTemplate | undefined>
 }) {
@@ -83,10 +89,8 @@ export function MailTemplateEditor({
       if (result && 'version' in result) version.current = result.version
       if (action === 'preview' && result && 'html' in result) setPreview(result)
       else {
-        const live =
-          result && 'published' in result && result.published !== undefined
-            ? result.published
-            : state.published
+        const discarded = result && 'published' in result ? result : undefined
+        const live = discarded ? (discarded.published ?? null) : state.published
         const next =
           action === 'reset'
             ? state.defaultText
@@ -102,8 +106,11 @@ export function MailTemplateEditor({
           draftUpdatedBy: action === 'draft' ? 'вы' : null,
           draftUpdatedAt: action === 'draft' ? new Date().toISOString() : null,
           published: action === 'publish' ? next : action === 'reset' ? null : live,
-          publishedBy: action === 'publish' ? 'вы' : state.publishedBy,
-          publishedAt: action === 'publish' ? new Date().toISOString() : state.publishedAt,
+          publishedBy: action === 'publish' ? 'вы' : ((discarded ?? state).publishedBy ?? null),
+          publishedAt:
+            action === 'publish'
+              ? new Date().toISOString()
+              : ((discarded ?? state).publishedAt ?? null),
         })
         setNotice({
           error: false,

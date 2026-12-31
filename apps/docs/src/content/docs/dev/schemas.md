@@ -18,7 +18,7 @@ MCP, блоки и `deploy`.
 |---|---|
 | `blocks/*`, `define-block.ts` | блоки, их каталог и союз `BlockInstance` |
 | `page.ts` | страница (`PageContent`, до 50 блоков, `seo` страницы), заголовок, адрес, шаблоны, страница 404, входы API страниц |
-| `page-tree.ts` | разделы: `parentPageSlug`, `pageAncestors`, `joinPageSlug`, `pageSlugParam`; план переноса и удаления (`planPageMove`, `planPageRemoval`), вход `PageMoveInput`, запрет переноса `pageMoveLock` |
+| `page-tree.ts` | разделы: `parentPageSlug`, `pageAncestors`, `joinPageSlug`, `pageSlugParam`; план переноса и удаления (`planPageMove`, `planPageRemoval`), вход `PageMoveInput` и `PageRemovalQuery`, запрет переноса `pageMoveLock` |
 | `site-links.ts` | `siteLinkMover` — новые адреса во всех ссылках сайта: чистая функция, обход по схемам |
 | `records.ts` | типы и записи: поля (`RecordFields` — поля своих блоков, связь `relation` и пометки `inCard`, `highlight`), входы API, пределы `RECORD_LIMITS`; проверка значений (`recordValueIssues`), слияние с удалёнными полями (`mergeRecordValues`), значения для сайта (`siteRecordValues`) |
 | `record-presets.ts` | «Услуги», «Портфолио» и «Свой тип»: поля, черновики шаблона и раздела |

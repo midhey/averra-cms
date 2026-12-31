@@ -57,7 +57,7 @@ it('сменилась роль: открытый экран перечитан,
   client.setQueryData(queryKeys.me, 'я')
   await switchSiteRole(client, 'site')
   expect(client.getQueryData(queryKeys.lead('site', 'one'))).toBeUndefined()
-  expect(client.getQueryData(queryKeys.me)).toBe('я')
+  expect(client.getQueryData(queryKeys.me)).toBeUndefined()
   expect(loaded).toBeGreaterThan(0)
   stop()
 })

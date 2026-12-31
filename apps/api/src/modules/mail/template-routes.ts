@@ -21,6 +21,14 @@ import { draftVersionQuery, tokenDraftVersion, validate, validationError } from 
 const Params = z.object({ template: z.string() })
 const SiteParams = z.object({ siteId: Uuid() })
 
+const versionMissing = {
+  error: {
+    code: 'draft_version_required',
+    message: 'Обновите страницу, чтобы увидеть последнюю версию письма',
+    issues: [],
+  },
+}
+
 const MAIL_CHANGED =
   'Текст письма изменили в другом месте (другая вкладка, коллега или токен MCP), пока он был открыт'
 
@@ -30,14 +38,22 @@ const MAIL_CHANGED =
  */
 const TOKEN_AUTHOR_PREFIX = 'токен «'
 
-type StoredText = Pick<typeof mailTemplateTexts.$inferSelect, 'draft' | 'published'>
+type StoredText = Pick<
+  typeof mailTemplateTexts.$inferSelect,
+  'draft' | 'published' | 'publishedAt' | 'publishedBy'
+>
 
 // Даже если черновик повторяет прежний текст, за ним уже может быть другая публикация.
 // Ту же пару берёт MailTemplateEditor для повтора после потери ответа.
 const mailTextVersion = (row?: StoredText) =>
   draftVersion({ draft: row?.draft ?? null, published: row?.published ?? null })
 
-const storedText = { draft: mailTemplateTexts.draft, published: mailTemplateTexts.published }
+const storedText = {
+  draft: mailTemplateTexts.draft,
+  published: mailTemplateTexts.published,
+  publishedAt: mailTemplateTexts.publishedAt,
+  publishedBy: mailTemplateTexts.publishedBy,
+}
 
 /** Один редактор для двух уровней; установка никогда не доступна токену */
 export function mailTemplateRoutes(db: Db, scope: 'site' | 'installation', learnEnabled = false) {
@@ -140,6 +156,7 @@ export function mailTemplateRoutes(db: Db, scope: 'site' | 'installation', learn
         },
       )
       .delete('/:template/draft', draftVersionQuery, tokenDraftVersion, async (c) => {
+        if (!c.req.valid('query').version) return c.json(versionMissing, 428)
         const discarded = await save(
           db,
           siteIdOf(c.req.param('siteId')),
@@ -149,8 +166,17 @@ export function mailTemplateRoutes(db: Db, scope: 'site' | 'installation', learn
         )
         if (!discarded) return c.json(draftChanged(MAIL_CHANGED), 409)
         // Черновик могли уже опубликовать. Редактору нужен и текст, и его новая версия
-        const { published } = discarded
-        return c.json({ ok: true, version: mailTextVersion(discarded), published }, 200)
+        const { published, publishedAt, publishedBy } = discarded
+        return c.json(
+          {
+            ok: true,
+            version: mailTextVersion(discarded),
+            published,
+            publishedAt,
+            publishedBy: authorNameFor(c.var.actor, publishedBy),
+          },
+          200,
+        )
       })
       // Публикуется присланный текст, а черновик очищается. ?version= — версия текста, который видел
       // человек: ни черновик токена, ни публикацию коллеги, вышедшую за это время, молча не стираем
@@ -185,6 +211,7 @@ export function mailTemplateRoutes(db: Db, scope: 'site' | 'installation', learn
       )
       // ?version= — как у сохранения: сброс стирает и черновик, и опубликованный текст
       .delete('/:template', access(true), draftVersionQuery, async (c) => {
+        if (!c.req.valid('query').version) return c.json(versionMissing, 428)
         const reset = await resetText(
           db,
           siteIdOf(c.req.param('siteId')),
@@ -265,7 +292,7 @@ async function save(
     if (version !== undefined) {
       // Отменять уже нечего. Возвращаем действующий текст вместе с его версией.
       if (values.draft === null && !values.published && !current?.draft) {
-        return current ?? { draft: null, published: null }
+        return current ?? { draft: null, published: null, publishedAt: null, publishedBy: null }
       }
       // Ответ на эту же публикацию потерялся, и её повторили: в базе уже то, о чём просят
       const done =

@@ -4,6 +4,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiRequestError } from '../errors'
+import { formatDateTime } from '../pages-format'
 import { changeMailTemplate, type EditableMailTemplate } from '../queries'
 import { ConfirmProvider } from '../ui/Confirm'
 import { MailTemplateEditor } from './MailTemplateEditor'
@@ -37,6 +38,40 @@ describe('редактор письма', () => {
       await changeMailTemplate('site', 'lead-received', action, text, 'v1')
       expect(String(fetch.mock.lastCall?.[0]), action).toContain('?version=v1')
     }
+  })
+
+  it('после отмены уже опубликованного черновика видны автор и время новой публикации', async () => {
+    const publishedAt = '2026-12-15T12:34:00.000Z'
+    vi.stubGlobal('fetch', async () =>
+      Response.json({
+        ok: true,
+        version: 'v2',
+        published: text,
+        publishedAt,
+        publishedBy: 'Борис',
+      }),
+    )
+    render(
+      <ConfirmProvider>
+        <MailTemplateEditor
+          template={{
+            ...template,
+            published: { ...text, subject: 'Раньше' },
+            publishedBy: 'Анна',
+            publishedAt: '2026-12-01T12:34:00.000Z',
+          }}
+          onAction={(action, text, version) =>
+            changeMailTemplate('site', template.id, action, text, version)
+          }
+        />
+      </ConfirmProvider>,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Отменить черновик' }))
+    await screen.findByText('Черновик отменён')
+    expect(screen.getByText(/Опубликовано:/).textContent).toBe(
+      `Опубликовано: Борис · ${formatDateTime(publishedAt)}`,
+    )
+    expect(screen.getByDisplayValue(text.subject)).toBeTruthy()
   })
 
   it('помечает черновик ИИ, вставляет в позицию курсора, показывает безопасный предпросмотр', async () => {

@@ -296,12 +296,14 @@ export function Outbox({
           ))}
         </ul>
       )}
-      {notice?.kind === 'done' && (
+      {outbox.data && notice?.kind === 'done' && (
         <InlineAlert tone="success" live>
           {notice.text}
         </InlineAlert>
       )}
-      {notice?.kind === 'error' && <InlineAlert tone="danger">{notice.text}</InlineAlert>}
+      {outbox.data && notice?.kind === 'error' && (
+        <InlineAlert tone="danger">{notice.text}</InlineAlert>
+      )}
     </Section>
   )
 }

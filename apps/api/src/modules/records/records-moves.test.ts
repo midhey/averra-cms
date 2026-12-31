@@ -216,6 +216,28 @@ it('пустой раздел не уезжает туда, где для зап
   expect((await add('uslugi', 'remont')).address).toBe('a/b/uslugi/remont')
 })
 
+it('перенос меняет версию записи с исправленной ссылкой', async () => {
+  const { type } = await api.services()
+  await savePage('sale')
+  await ok(
+    await saveType('uslugi', {
+      fields: [...type.fields, { type: 'link', name: 'link', label: 'Ссылка' }],
+    }),
+  )
+  const opened = await add('uslugi', 'remont', {
+    publish: false,
+    values: { link: { label: 'Подробнее', href: '/sale/' } },
+  })
+  await ok(await send('POST', `${pageUrl('sale')}/move`, { parent: null, segment: 'offers' }))
+  const stale = await send('PUT', `${base}/records/${opened.id}`, {
+    title: 'Работы',
+    content: opened.content,
+    updatedAt: opened.updatedAt,
+  })
+  expect(stale.status).toBe(409)
+  expect((await read(opened.id)).content.values.link).toMatchObject({ href: '/offers/' })
+})
+
 it('два переноса одной записи из двух вкладок: второй не затирает первый', async () => {
   await api.services()
   const { id } = await add('uslugi', 'remont')

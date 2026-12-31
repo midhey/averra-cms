@@ -4,9 +4,19 @@ test('владелец меняет, просматривает, публику�
   page,
   demoSite,
 }) => {
-  const endpoint = ownerApi.sites[':siteId']['mail-templates'][':template']
+  const templates = ownerApi.sites[':siteId']['mail-templates']
   const param = { siteId: demoSite.id, template: 'lead-received' }
-  await endpoint.$delete({ param })
+  async function reset() {
+    const res = await templates.$get({ param: { siteId: param.siteId } })
+    if (res.status !== 200) throw new Error(`Список писем: ${res.status}`)
+    const template = (await res.json()).find((row) => row.id === param.template)
+    if (!template) throw new Error('Письмо не найдено')
+    expect(
+      (await templates[':template'].$delete({ param, query: { version: template.version } }))
+        .status,
+    ).toBe(200)
+  }
+  await reset()
   try {
     await page.goto('/notifications')
     const letters = page.getByRole('region', { name: 'Письма', exact: true })
@@ -41,6 +51,6 @@ test('владелец меняет, просматривает, публику�
       'Мы получили вашу заявку',
     )
   } finally {
-    await endpoint.$delete({ param })
+    await reset()
   }
 })

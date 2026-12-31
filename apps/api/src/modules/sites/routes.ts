@@ -11,6 +11,7 @@ import {
   PageMoveInput,
   type PageMoveProblem,
   PagePublish,
+  PageRemovalQuery,
   PageSegment,
   PageSlug,
   pageTemplateContent,
@@ -61,8 +62,10 @@ const PAGE_GONE =
 const OTHER_PAGE =
   'По этому адресу уже другая страница: ту, о которой вы решали, перенесли или удалили. Обновите список страниц'
 
-/** id страницы, которую человек видел по этому адресу */
-const RemoveQuery = z.strictObject({ page: Uuid().optional() })
+const planChanged = () => {
+  const message = 'Список адресов изменился. Проверьте его и подтвердите ещё раз'
+  return conflict(message, [{ path: 'planVersion', message }])
+}
 
 /** Раздел в запросе предпросмотра переноса: нет параметра — верхний уровень */
 const MoveQuery = z.strictObject({ parent: ExistingPageSlug.optional(), segment: PageSegment })
@@ -337,7 +340,7 @@ export function sitesRoutes({
           const { parent = null, segment } = c.req.valid('query')
           const result = await previewMove(db, siteId, slug, { parent, segment })
           if (result.kind === 'problem') return moveRefusal(c, result.problem)
-          return c.json({ moves: result.moves }, 200)
+          return c.json({ moves: result.moves, planVersion: result.planVersion }, 200)
         },
       )
       .get(
@@ -348,7 +351,7 @@ export function sitesRoutes({
           const { siteId, slug } = c.req.valid('param')
           const result = await previewRemoval(db, siteId, slug)
           if (result.kind === 'problem') return moveRefusal(c, result.problem)
-          return c.json({ moves: result.moves }, 200)
+          return c.json({ moves: result.moves, planVersion: result.planVersion }, 200)
         },
       )
 
@@ -363,6 +366,7 @@ export function sitesRoutes({
           const { siteId, slug } = c.req.valid('param')
           const result = await movePage(db, siteId, slug, c.req.valid('json'), { siteUrl, learn })
           if (result.kind === 'problem') return moveRefusal(c, result.problem)
+          if (result.kind === 'plan-changed') return c.json(planChanged(), 409)
           if (result.kind === 'changed') return c.json(draftChanged(PAGE_CHANGED), 409)
           if (result.rebuild) await rebuild(siteId)
           return c.json({ page: result.page, moves: result.moves }, 200)
@@ -375,13 +379,13 @@ export function sitesRoutes({
         validate('param', PageParams),
         site('page.delete'),
         // ?page= — id страницы, о которой спросили человека: её адрес могла занять вложенная
-        optionalQuery(RemoveQuery),
+        optionalQuery(PageRemovalQuery),
         async (c) => {
           const { siteId, slug } = c.req.valid('param')
           if (slug === MAIN_PAGE_SLUG) {
             return c.json(conflict('Главную страницу удалить нельзя'), 409)
           }
-          const { page } = c.req.valid('query')
+          const { page, planVersion } = c.req.valid('query')
           if (!page)
             return c.json(conflict('Чтобы удалить страницу, обновите страницу админки'), 409)
           // Подъём вложенных — тот же перенос: адреса на сайте меняются сразу, поэтому и право нужно
@@ -393,7 +397,9 @@ export function sitesRoutes({
             learnEnabled,
             canMove: moveRefused === undefined,
             page,
+            planVersion,
           })
+          if (removed.kind === 'plan-changed') return c.json(planChanged(), 409)
           if (removed.kind === 'changed') return c.json(draftChanged(OTHER_PAGE), 409)
           if (removed.kind === 'used') return c.json(removed.uses, 409)
           if (removed.kind === 'move-refused') {
