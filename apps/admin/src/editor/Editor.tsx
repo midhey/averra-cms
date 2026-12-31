@@ -21,8 +21,8 @@ import {
   type Theme,
 } from '@averra/schema'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useNavigate } from '@tanstack/react-router'
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { Link, useNavigate, useRouter } from '@tanstack/react-router'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import { ApiRequestError, apiRequestError, messageOf } from '../errors'
 import { useLeaveGuard } from '../forms/leave-guard'
@@ -616,6 +616,17 @@ export function Editor({
   }
 
   const navigate = useNavigate()
+  const router = useRouter()
+  const origin = useRef(router.history.location.pathname)
+  const mounted = useRef(false)
+  useLayoutEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
+  // Пока шёл запрос, человек мог уйти и даже снова открыть этот же адрес в другом редакторе.
+  const stillHere = () => mounted.current && router.history.location.pathname === origin.current
 
   /**
    * «Сохранить мои правки поверх»: после подтверждения черновик экрана заменяет свежий. Версия —
@@ -724,7 +735,8 @@ export function Editor({
       createdCopy.current = undefined
       await refreshPages()
       // Правки — в новой странице: уходим к ней без вопроса о несохранённом
-      await navigate({ to: '/pages/$slug', params: { slug: created.slug }, ignoreBlocker: true })
+      if (stillHere())
+        await navigate({ to: '/pages/$slug', params: { slug: created.slug }, ignoreBlocker: true })
     } catch (error) {
       draft.notify({
         tone: 'danger',
@@ -739,13 +751,14 @@ export function Editor({
   /** Адрес сменился: у редактора новый адрес, и он открывается заново на той же панели */
   async function addressMoved(moves: readonly PageMove[]) {
     const slug = movedSlug(page.slug, moves)
-    await navigate({
-      to: '/pages/$slug',
-      params: { slug },
-      state: { addressChanged: slug },
-      replace: true,
-      ignoreBlocker: true,
-    })
+    if (stillHere())
+      await navigate({
+        to: '/pages/$slug',
+        params: { slug },
+        state: { addressChanged: slug },
+        replace: true,
+        ignoreBlocker: true,
+      })
     await refreshAfterMove(queryClient, site.id, moves)
   }
 
