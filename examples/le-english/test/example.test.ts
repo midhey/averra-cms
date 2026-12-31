@@ -649,7 +649,11 @@ describe('скрипт переноса на настоящем API', { timeout:
     await client.post(`${base}/pages/zapis/publish`, {})
     // Страницу, на которую ведут редиректы, удалить нельзя: сначала убираем редиректы на документы
     await client.patch(`${base}/settings`, { redirects: [] })
-    for (const slug of ['privacy', 'consent']) await client.delete(`${base}/pages/${slug}`)
+    // Удаление идёт по id: по одному адресу API не удаляет, его могла занять другая страница
+    for (const slug of ['privacy', 'consent']) {
+      const { id } = await client.get<{ id: string }>(`${base}/pages/${slug}`)
+      await client.delete(`${base}/pages/${slug}?page=${id}`)
+    }
     await client.patch(`${base}/settings`, { cookies: { policyPage: '' } })
     const clean = await run()
     expect(clean.rebuiltDocuments).toEqual([])
