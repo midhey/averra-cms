@@ -122,6 +122,7 @@ function RecordEditor({ siteId, siteUrl, access, type, record }: RecordEditorPro
   )
   const [slug, setSlug] = useState(record.slug)
   const [found, setFound] = useState<RecordErrors>(noErrors)
+  const [moving, setMoving] = useState(false)
   const [reloading, setReloading] = useState(false)
   const version = useRef(record.updatedAt)
   const sent = useRef(form)
@@ -305,8 +306,10 @@ function RecordEditor({ siteId, siteUrl, access, type, record }: RecordEditorPro
     },
   })
 
+  const busy = moving || reloading || draft.pending || unpublish.isPending
+
   async function askUnpublish() {
-    if (unpublish.isPending || draft.pending) return
+    if (busy) return
     const yes = await confirm({
       title: `Снять «${recordName(server.title)}» с сайта?`,
       description:
@@ -363,10 +366,10 @@ function RecordEditor({ siteId, siteUrl, access, type, record }: RecordEditorPro
     <p className={mutedClassName}>Новый адрес ещё не применён: нажмите «Сменить адрес».</p>
   )
   const actionProps = {
-    draft,
+    draft: { ...draft, pending: busy },
     showPublish: publishable,
     note: slugNote,
-    onLoadFresh: reload,
+    ...(!busy || reloading ? { onLoadFresh: reload } : {}),
     loadingFresh: reloading,
   }
   const gaps = pageGapsOf(server.pageGaps)
@@ -379,7 +382,12 @@ function RecordEditor({ siteId, siteUrl, access, type, record }: RecordEditorPro
     </>
   )
   const withdraw = live && publishable && (
-    <Button variant="quiet" loading={unpublish.isPending} onClick={() => void askUnpublish()}>
+    <Button
+      variant="quiet"
+      aria-disabled={busy || undefined}
+      loading={unpublish.isPending}
+      onClick={() => void askUnpublish()}
+    >
       Снять с сайта
     </Button>
   )
@@ -468,7 +476,8 @@ function RecordEditor({ siteId, siteUrl, access, type, record }: RecordEditorPro
                   slug={slug}
                   onSlugChange={setSlug}
                   canMove={canMovePages(access)}
-                  busy={draft.pending || reloading}
+                  busy={busy}
+                  onMoving={setMoving}
                   version={() => version.current}
                   onMoved={(next) => {
                     accept(next, saved)

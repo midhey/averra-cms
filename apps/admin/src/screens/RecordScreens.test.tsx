@@ -29,6 +29,7 @@ let record: RecordView
 /** Записи портфолио для связи; broken — их список не отдаётся */
 let works: RecordRow[]
 let broken: boolean
+let moved: Promise<void> | undefined
 let sectionId: string
 let requests: { method: string; path: string; body: unknown }[]
 /** Отказ на следующий запрос с изменением */
@@ -42,6 +43,7 @@ beforeEach(() => {
   requests = []
   works = []
   broken = false
+  moved = undefined
   sectionId = '00000000-0000-4000-8000-000000000002'
   type = servicesType()
   rows = [recordRow('remont', 'Ремонт квартир'), recordRow('dizayn', 'Дизайн-проект')]
@@ -62,6 +64,32 @@ beforeEach(() => {
       if (method === 'DELETE') {
         rows = rows.filter(({ id }) => !pathname.endsWith(id))
         return new Response(null, { status: 204 })
+      }
+      if (pathname.endsWith('/move')) {
+        record = {
+          ...record,
+          slug: body.slug,
+          address: `uslugi/${body.slug}`,
+          updatedAt: '2026-12-28T00:00:00.000Z',
+        }
+        const response = Response.json({
+          record,
+          moves: [
+            {
+              from: `uslugi/${body.from}`,
+              to: record.address,
+              record: record.id,
+              title: record.title,
+              published: record.publishedAt !== null,
+            },
+          ],
+        })
+        await moved
+        return response
+      }
+      if (pathname.endsWith('/unpublish')) {
+        record = { ...record, published: null, publishedAt: null, hasUnpublishedChanges: true }
+        return Response.json(record)
       }
       if (pathname.endsWith('/publish')) {
         record = { ...record, hasUnpublishedChanges: false, updatedAt: '2026-12-26T00:00:01.000Z' }
@@ -267,6 +295,35 @@ describe('запись', () => {
     await waitFor(() => expect(field('Цена').value).toBe('8 000 ₽'))
   })
 
+  it('пока меняется адрес, можно печатать, но следующая запись ждёт ответа', async () => {
+    record = recordView({ publishedAt: '2026-12-20T00:00:00.000Z' })
+    const { user, router } = await open()
+    const reply = Promise.withResolvers<void>()
+    moved = reply.promise
+    await user.type(field('Адрес записи'), '-2')
+    await user.click(button('Сменить адрес'))
+    await user.type(field('Название'), '!')
+    await user.click(button('Сохранить черновик'))
+    expect(requests).toHaveLength(1)
+    for (const label of ['Опубликовать', 'Снять с сайта'])
+      expect(button(label).getAttribute('aria-disabled')).toBe('true')
+    reply.resolve()
+    await screen.findByText('Адрес сменился')
+    expect(field('Название').value).toBe('Ремонт квартир!')
+    await user.click(button('Сохранить черновик'))
+    await screen.findByText(/^Черновик сохранён/)
+    expect(requests[1]?.body).toMatchObject({
+      title: 'Ремонт квартир!',
+      updatedAt: '2026-12-28T00:00:00.000Z',
+    })
+    await user.type(field('Название'), '{Backspace}')
+    expect(button('Сохранить черновик').getAttribute('aria-disabled')).toBeNull()
+    void router.navigate({ to: '/' })
+    await user.click(await screen.findByRole('button', { name: 'Остаться' }))
+    expect(field('Название').value).toBe('Ремонт квартир')
+    expect(field('Адрес записи').value).toBe('remont-2')
+  })
+
   it.each([
     ['смены адреса', 'Сменить адрес', undefined],
     ['снятия с сайта', 'Снять с сайта', 'Снять с сайта'],
@@ -294,6 +351,12 @@ describe('запись', () => {
       await submit()
       await waitFor(() => expect(requests).toHaveLength(1))
       expect(requests[0]?.body).toMatchObject({ updatedAt: '2026-12-27T00:00:00.000Z' })
+      await screen.findByText(yes ? 'Запись снята с сайта' : 'Адрес сменился')
+      if (yes) expect(screen.queryByRole('button', { name: 'Снять с сайта' })).toBeNull()
+      else expect(field('Адрес записи').value).toBe('remont-2')
+      expect(screen.queryByText(/Не удалось/)).toBeNull()
+      await user.type(field('Название'), '!')
+      expect(button('Сохранить черновик').getAttribute('aria-disabled')).toBeNull()
     },
   )
 
@@ -363,6 +426,28 @@ describe('запись', () => {
     expect(requests[0]?.body).toMatchObject({
       content: { values: { more: { label: 'Купить', href: '/kontakty' } } },
     })
+  })
+
+  it('ранее пустое поле убрали: после отказа название сохраняется, введённая цена остаётся для копирования', async () => {
+    record = recordView({ content: { values: {} } })
+    const { user } = await open()
+    await user.type(field('Цена'), '9000')
+    await user.type(field('Название'), '!')
+    type = { ...type, fields: type.fields.filter(({ name }) => name !== 'price') }
+    refusal = {
+      status: 400,
+      error: error('validation', 'Данные не прошли проверку', [
+        { path: 'content.values.price', message: 'Поля с ключом «price» у типа записей нет' },
+      ]),
+    }
+    await user.click(button('Сохранить черновик'))
+    await screen.findByText(/Поле «Цена» убрали из типа.*9000/)
+    refusal = undefined
+    await user.click(button('Сохранить черновик'))
+    await screen.findByText(/^Черновик сохранён/)
+    expect(requests[1]?.body).toMatchObject({ title: 'Ремонт квартир!' })
+    expect(JSON.stringify(requests[1]?.body)).not.toContain('"price"')
+    expect(screen.getByText(/Поле «Цена» убрали из типа.*9000/)).toBeTruthy()
   })
 
   it('вложенное поле убрали из типа: правка в нём показана и не теряется при следующих', async () => {
