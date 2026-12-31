@@ -27,7 +27,10 @@ const sitePages = {
       // Карточки страниц для соцсетей из заголовка: /og/<адрес>.png, у вложенной страницы адрес с
       // косыми чертами. В dev неизвестный адрес под /og/ — редирект или страница 404 сайта, как на
       // сервере
-      injectRoute({ pattern: '/og/[...slug].png', entrypoint: './src/routes/og.ts', prerender })
+      // В серверном релизе API рисует карточки и иконки по данным _averra/media.json.
+      const release = prerender && Boolean(process.env.AVERRA_OUT_DIR)
+      if (!release)
+        injectRoute({ pattern: '/og/[...slug].png', entrypoint: './src/routes/og.ts', prerender })
       // Шрифты темы со своего сервера: при сборке — только начертания темы сайта
       injectRoute({
         pattern: '/_fonts/[file].woff2',
@@ -59,8 +62,10 @@ const sitePages = {
         // иконок в релизе нет вовсе. Так же и указатель поиска, когда поиск выключен
         injectRoute({ pattern: '/_averra/[name].json', entrypoint: searchIndex, prerender })
         injectRoute({ pattern: '/[name].webmanifest', entrypoint: manifest, prerender })
-        injectRoute({ pattern: '/[name].ico', entrypoint: favicon, prerender })
-        injectRoute({ pattern: '/[icon].png', entrypoint: icons, prerender })
+        if (!release) {
+          injectRoute({ pattern: '/[name].ico', entrypoint: favicon, prerender })
+          injectRoute({ pattern: '/[icon].png', entrypoint: icons, prerender })
+        }
       } else {
         // В dev — только точные адреса: маршрут /[icon].png забрал бы любой /x.png, и такой адрес
         // не дошёл бы до редиректов и страницы 404 сайта, как доходит на сервере
