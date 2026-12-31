@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm'
 import type { Db } from '../../db/client'
 import { pages } from '../../db/schema'
 import type { Tx } from '../../mail/outbox'
+import { staticPagePath } from '../shared/site-url'
 import { readStoredSettings } from '../shared/stored-settings'
 
 // Кто ссылается на страницу как на политику конфиденциальности или согласие на обработку
@@ -24,7 +25,7 @@ function pointsTo(href: unknown, { addresses, siteUrl }: Target) {
     // Запрос по http на том же домене сервер переводит на https.
     if (site.protocol === 'https:' && url.protocol === 'http:' && !url.port) url.protocol = 'https:'
     if (url.origin !== site.origin) return false
-    const path = normalizeRedirectPath(url.pathname)
+    const path = staticPagePath(normalizeRedirectPath(url.pathname))
     return addresses.some((slug) => path === `/${slug}`)
   } catch {
     return false

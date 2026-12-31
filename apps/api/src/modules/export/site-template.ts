@@ -5,6 +5,7 @@ import {
   customPlaceIssues,
   exampleIssues,
   footerMediaIds,
+  formAnchorIssues,
   headerMediaIds,
   isCustomBlockType,
   knownRecordValues,
@@ -741,6 +742,14 @@ export async function importTemplate({
   }
   const [crowded] = crowdedDocumentIssues(template)
   if (crowded) throw new TemplateError(`${placeOf(crowded.path, template)}: ${crowded.message}`)
+  for (const page of [
+    ...template.pages,
+    ...(template.recordTypes ?? []).map((type) => type.template),
+  ]) {
+    if (!page.published) continue
+    const [anchor] = formAnchorIssues(page.content.blocks)
+    if (anchor) throw new TemplateError(`«${page.title}» — ${anchor.message}`)
+  }
   for (const page of template.pages) {
     const applied = applyCustomBlocks(page.content, definitions)
     if (applied.issues.length)

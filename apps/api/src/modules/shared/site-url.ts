@@ -27,3 +27,12 @@ export function sameSitePathOf(siteUrl: string): SameSitePath {
       : undefined
   }
 }
+
+/** Путь без хвоста статического хостинга: /o-nas/, /o-nas.html и /o-nas/index.html — это /o-nas */
+export function staticPagePath(pathname: string) {
+  const path = pathname
+    .replace(/\/index\.html$/, '')
+    .replace(/\.html$/, '')
+    .replace(/\/+$/, '')
+  return path === '' ? '/' : path
+}

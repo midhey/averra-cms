@@ -108,6 +108,18 @@ describe('блок «Форма»', () => {
     expect(html).toMatch(/<p id="lead-sent"[^>]*role="status"[^>]*>Спасибо!.*<\/p><form/)
   })
 
+  it('старая публикация с занятым якорем оставляет подтверждению отдельный id', () => {
+    const content = PageContent.parse({
+      blocks: [
+        { id: 'lead-sent', type: 'text', props: { body: 'Текст' } },
+        { id: 'lead', type: 'form', props: form.example },
+      ],
+    })
+    const page = renderToStaticMarkup(<Page content={content} formAction={action} />)
+    expect(page.match(/id="lead-sent"/g)).toHaveLength(1)
+    expect(tag(page, '~sent-lead')).toContain('role="status"')
+  })
+
   it('без адреса приёма (предпросмотр) у формы нет action', () => {
     expect(render(withSelect)).not.toMatch(/<form[^>]*action=/)
   })

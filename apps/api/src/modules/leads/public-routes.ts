@@ -4,13 +4,13 @@ import {
   ExistingPageSlug,
   FOOTER_FORM_ID,
   FORM_MAX_FIELDS,
+  FormFieldName,
   fieldRules,
   HONEYPOT_FIELD,
   leadValuesSchema,
   SESSION_FIELD,
   SUBMISSION_KEY_FIELD,
   SubmissionKey,
-  sentAnchor,
   type Theme,
   Uuid,
 } from '@averra/schema'
@@ -26,6 +26,7 @@ import { dailyMailLimits } from '../../mail/daily-limits'
 import { type NotificationDeps, notifyDepsOf } from '../../notifications/deps'
 import { createRateLimiter } from '../../rate-limit'
 import type { MailDeps } from '../mail/routes'
+import { staticPagePath } from '../shared/site-url'
 import { leadAttribution } from './attribution'
 import { messagePage, PAGE_HEADERS } from './pages'
 import { leadsRepo, storedLeadBytes } from './repo'
@@ -112,15 +113,6 @@ function httpUrl(value: string | undefined) {
   }
 }
 
-/** Путь без хвоста статического хостинга: /o-nas/, /o-nas.html и /o-nas/index.html — это /o-nas */
-function normalizedPath(pathname: string) {
-  const path = pathname
-    .replace(/\/index\.html$/, '')
-    .replace(/\.html$/, '')
-    .replace(/\/+$/, '')
-  return path === '' ? '/' : path
-}
-
 /**
  * Страница с формой, куда вернуть посетителя. Источник — Origin (его браузер шлёт с каждой
  * межсайтовой POST-формой), путь — адрес страницы из маршрута приёма: страница и так известна.
@@ -138,7 +130,7 @@ function returnUrl(origin: string | undefined, referer: string | undefined, slug
   if (
     fromReferer &&
     fromReferer.origin === source &&
-    normalizedPath(fromReferer.pathname) === normalizedPath(path)
+    staticPagePath(fromReferer.pathname) === staticPagePath(path)
   ) {
     return `${source}${fromReferer.pathname}`
   }
@@ -237,19 +229,24 @@ export function formsRoutes({
    */
   async function success(
     c: Context,
-    form: { siteId: string; slug: string; blockId: string },
+    form: { siteId: string; slug: string; blockId: string; anchor: string; unknown: boolean },
     successText: string,
   ) {
     const { siteId, slug, blockId } = form
     if (wantsJson(c)) return c.json({ status: 'accepted' as const }, 200)
     const back = returnUrl(c.req.header('origin'), c.req.header('referer'), slug)
-    if (back) return c.redirect(`${back}?sent=${blockId}#${sentAnchor(blockId)}`, 303)
+    if (back && !form.unknown) return c.redirect(`${back}?sent=${blockId}#${form.anchor}`, 303)
     const theme = await publishedSiteTheme(db, siteId)
-    return c.html(
-      messagePage({ title: 'Заявка отправлена', message: successText, theme }),
-      200,
-      PAGE_HEADERS,
-    )
+    // Форму неизвестной версии назад с якорем не вернуть, но и оставлять человека на адресе API
+    // без выхода нельзя: ведём на страницу сайта, с которой он пришёл
+    const page = messagePage({
+      title: 'Заявка отправлена',
+      message: successText,
+      back,
+      backLabel: 'Вернуться на сайт',
+      theme,
+    })
+    return c.html(page, 200, PAGE_HEADERS)
   }
 
   const notFound = (c: Context) =>
@@ -325,6 +322,7 @@ export function formsRoutes({
         seenAt,
         // Какую запись видел посетитель: её id ставит в адрес формы сборка сайта
         c.req.query('r'),
+        c.req.query('p'),
       )
       if (!published) return notFound(c)
 
@@ -335,7 +333,13 @@ export function formsRoutes({
         if (!Object.hasOwn(raw, key)) raw[key] = value
       }
       const { props } = published
-      const form = { siteId, slug: await returnSlug(db, siteId, published.page, slug), blockId }
+      const form = {
+        siteId,
+        slug: await returnSlug(db, siteId, published.page, slug),
+        blockId,
+        anchor: published.anchor,
+        unknown: published.page.id === null,
+      }
 
       // Ловушка заполнена — бот. Ответ как при успехе, но заявки и писем нет
       if ((raw[HONEYPOT_FIELD] ?? '').trim() !== '') {
@@ -343,6 +347,24 @@ export function formsRoutes({
         return success(c, form, props.successText)
       }
 
+      if (form.unknown) {
+        // Типы неизвестны. Проверяем ответы как текст с обычными пределами, без
+        // подстановки адреса в Reply-To и без письма на неподтверждённую почту.
+        const names = Object.keys(raw).filter((key) => FormFieldName.safeParse(key).success)
+        if (!names.length || names.length > FORM_MAX_FIELDS) {
+          return failure(c, 400, {
+            code: 'validation',
+            title: 'Заявка не отправлена',
+            message: 'Проверьте поля формы или откройте страницу заново',
+          })
+        }
+        props.fields = names.map((name) => ({
+          name,
+          label: name,
+          type: 'textarea',
+          required: false,
+        }))
+      }
       const parsed = leadValuesSchema(props.fields).safeParse(raw)
       if (!parsed.success) {
         const labels = new Map(props.fields.map((field) => [field.name, field.label]))

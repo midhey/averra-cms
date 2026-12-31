@@ -4,6 +4,7 @@ import {
   defaultFooter,
   defaultTheme,
   demoPage,
+  form,
   Header,
   LEGAL_NOTE_BLOCK_ID,
   LearnCabinetLogo,
@@ -637,6 +638,40 @@ describe('шаблоны сайта', () => {
       pages.map((page) => [page.slug, page.title, page.published]).sort()
     expect(summary(again)).toEqual(summary(template))
   })
+
+  it.each(['страница', 'шаблон записи'])(
+    'импорт отклоняет занятый якорь подтверждения до записи данных (%s)',
+    async (where) => {
+      const target = await api.createSite()
+      const { template } = readTemplateArchive(await archive(api.demoSiteId))
+      const content = PageContent.parse({
+        blocks: [
+          { id: 'lead-sent', type: 'text', props: { body: 'Текст' } },
+          { id: 'lead', type: 'form', props: form.example },
+        ],
+      })
+      const page = { title: 'Запись', content, published: true }
+      if (where === 'страница') template.pages.push({ ...page, slug: 'zapis' })
+      else
+        template.recordTypes = [
+          {
+            key: 'uslugi',
+            title: 'Услуги',
+            accusative: 'услугу',
+            section: null,
+            ownPages: false,
+            fields: [],
+            records: [],
+            template: page,
+          },
+        ]
+      const bytes = zipSync({ 'template.json': new TextEncoder().encode(JSON.stringify(template)) })
+      await expect(restore(target, bytes)).rejects.toThrow('«lead-sent»')
+      expect(
+        await api.db.select().from(pageRevisions).where(eq(pageRevisions.siteId, target)),
+      ).toEqual([])
+    },
+  )
 
   it('страницы разделов переносятся в любом порядке; без раздела архив не принимается', async () => {
     const source = await api.createSite('Разделы')

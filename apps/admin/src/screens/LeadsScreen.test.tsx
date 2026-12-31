@@ -50,6 +50,7 @@ it('показывает одну заглушку пустого списка, 
       items: [
         {
           id: 'a8b0cb06-f35a-4ce7-a686-f8a90bf41563',
+          pageId: 'ad012e93-7626-465b-9481-722f57cba3ca',
           pageSlug: 'index',
           recordId: null,
           recordTitle: null,

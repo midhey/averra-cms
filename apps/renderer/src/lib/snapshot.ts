@@ -118,15 +118,17 @@ export const formActionFor =
     {
       publishedAt,
       record,
+      page,
       links = CMS_LINKS,
     }: {
       publishedAt?: string | null | undefined
       record?: string | undefined
+      page?: string | undefined
       links?: 'api' | 'relative'
     } = {},
   ) =>
   (blockId: string) => {
-    const path = formActionPath(siteId, slug, blockId, publishedAt, record)
+    const path = formActionPath(siteId, slug, blockId, publishedAt, record, page)
     return links === 'relative' ? path : new URL(path, CMS_API_URL).href
   }
 

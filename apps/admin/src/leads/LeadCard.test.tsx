@@ -71,6 +71,24 @@ describe('LeadCard', () => {
     expect(screen.getByRole('button', { name: 'Отметить обработанной' })).toBeTruthy()
   })
 
+  it('неизвестная версия формы показывает адрес и отметку без названия новой страницы и цитаты согласия', async () => {
+    const unknown = {
+      ...lead(''),
+      pageId: null,
+      formTitle: 'Неизвестная версия формы',
+      consentPolicyUrl: '',
+      consentText: 'Флажок отмечен, текст согласия неизвестен',
+      pageVersion: null,
+    }
+    await renderWithRouter(
+      <LeadCard site={site} lead={unknown} pageTitle="Другая услуга" status={undefined} />,
+    )
+    expect(screen.queryByText(/Другая услуга/)).toBeNull()
+    expect(screen.getByText(unknown.consentText)).toBeTruthy()
+    expect(screen.queryByText(/Текст у флажка/)).toBeNull()
+    expect(screen.queryByText(/политика:/)).toBeNull()
+  })
+
   it('без почты посетителя «Ответить письмом» нет', async () => {
     await renderWithRouter(<LeadCard site={site} lead={lead('')} status={undefined} />)
     expect(screen.queryByRole('link', { name: 'Ответить письмом' })).toBeNull()

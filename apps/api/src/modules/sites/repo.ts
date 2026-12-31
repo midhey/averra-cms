@@ -1,5 +1,6 @@
 import {
   collectMediaRefs,
+  formAnchorIssues,
   legacyTheme,
   MAIN_PAGE_SLUG,
   newSiteSettings,
@@ -43,6 +44,12 @@ async function sectionExists(tx: Tx, siteId: string, slug: string) {
 
 /** Откатывает запись черновика, картинку которого удалили */
 class MediaGoneError extends Error {}
+
+export class FormAnchorConflict extends Error {
+  constructor(readonly issues: ReturnType<typeof formAnchorIssues>) {
+    super(issues[0]?.message)
+  }
+}
 
 export function sitesRepo(db: Db | Tx) {
   const unpublished = sql<boolean>`(${pages.published} is null
@@ -372,6 +379,7 @@ export function sitesRepo(db: Db | Tx) {
     async publishedPages(siteId: string) {
       const rows = await db
         .select({
+          id: pages.id,
           slug: pages.slug,
           title: pages.publishedTitle,
           content: pages.published,
@@ -384,8 +392,8 @@ export function sitesRepo(db: Db | Tx) {
       // (pages_published_with_title), так что фильтр только сужает типы и страниц не теряет.
       // Сравниваем с null, а не на истинность: пустой заголовок — тоже заголовок.
       // publishedAt — дата страницы в sitemap.xml (lastmod)
-      return rows.flatMap(({ slug, title, content, publishedAt }) =>
-        content !== null && title !== null ? [{ slug, title, content, publishedAt }] : [],
+      return rows.flatMap(({ id, slug, title, content, publishedAt }) =>
+        content !== null && title !== null ? [{ id, slug, title, content, publishedAt }] : [],
       )
     },
   }
@@ -434,6 +442,10 @@ export async function publishPage(
   if (!published || publishedTitle === null || !publishedAt) {
     throw new Error('База не вернула опубликованную версию страницы')
   }
+
+  // Проверяем саму публикацию под замком строки. Ошибка откатывает и UPDATE.
+  const conflicts = formAnchorIssues(published.blocks)
+  if (conflicts.length) throw new FormAnchorConflict(conflicts)
 
   // Номер считаем после UPDATE: он держит блокировку строки страницы, и две
   // одновременные публикации одной страницы получат номера по очереди

@@ -28,6 +28,8 @@ import {
 
 type Lead = {
   id: string
+  pageId?: string | null
+  recordTitle?: string | null
   pageSlug: string
   source: LeadSource
   formTitle: string
@@ -63,6 +65,7 @@ export function LeadCard({ site, lead, pageTitle, status, onDeleted }: LeadCardP
   const headingId = useId()
   const [error, setError] = useState<string>()
   const [done, setDone] = useState<string>()
+  const title = lead.pageId === null ? lead.recordTitle : pageTitle
   const fields = lead.data as LeadField[]
   const name = leadName(fields)
   const email = leadEmail(fields)
@@ -144,8 +147,7 @@ export function LeadCard({ site, lead, pageTitle, status, onDeleted }: LeadCardP
           </StatusPill>
         </div>
         <p className={styles.meta}>
-          <time dateTime={lead.createdAt}>{created}</time> · страница{' '}
-          {pageTitle && <>«{pageTitle}» </>}
+          <time dateTime={lead.createdAt}>{created}</time> · страница {title && <>«{title}» </>}
           <code className={styles.mono}>{pagePath(lead.pageSlug)}</code>,{' '}
           {lead.source === 'footer' ? 'форма в подвале сайта' : 'форма'} «{lead.formTitle}»
         </p>
@@ -187,10 +189,18 @@ export function LeadCard({ site, lead, pageTitle, status, onDeleted }: LeadCardP
       <section aria-label="Согласие на обработку персональных данных" className={styles.consent}>
         <p className={styles.consentTitle}>Согласие на обработку персональных данных</p>
         <p>
-          Дано <time dateTime={lead.consentedAt}>{formatDateTime(lead.consentedAt)}</time> ·
-          политика: {lead.consentPolicyUrl} · версия страницы {lead.pageVersion ?? '—'}
+          {lead.consentPolicyUrl ? 'Дано' : 'Отправлено'}{' '}
+          <time dateTime={lead.consentedAt}>{formatDateTime(lead.consentedAt)}</time>
+          {lead.consentPolicyUrl && (
+            <>
+              {' '}
+              · политика: {lead.consentPolicyUrl} · версия страницы {lead.pageVersion ?? '—'}
+            </>
+          )}
         </p>
-        <p className={styles.consentText}>Текст у флажка: «{lead.consentText}»</p>
+        <p className={styles.consentText}>
+          {lead.consentPolicyUrl ? `Текст у флажка: «${lead.consentText}»` : lead.consentText}
+        </p>
       </section>
 
       {done && !error && (

@@ -222,7 +222,7 @@ function Block({
     case 'cta':
       return <Cta id={block.id} data={block.props} {...blockProps} />
     case 'form':
-      return <Form id={block.id} data={block.props} {...blockProps} />
+      return <Form id={block.id} pageIds={pageIds} data={block.props} {...blockProps} />
     case 'contacts':
       return <Contacts id={block.id} data={block.props} {...blockProps} />
     case 'record-list':

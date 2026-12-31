@@ -32,12 +32,10 @@ const TOKEN_AUTHOR_PREFIX = 'токен «'
 
 type StoredText = Pick<typeof mailTemplateTexts.$inferSelect, 'draft' | 'published'>
 
-/**
- * Версия текста, на котором открывается редактор (draft-version.ts): черновик, без него —
- * опубликованный. По одному черновику публикация из старой вкладки была бы неотличима от свежей:
- * после каждой публикации он пуст. Нет ни того ни другого — тоже версия: стандартный текст
- */
-const mailTextVersion = (row?: StoredText) => draftVersion(row?.draft ?? row?.published ?? null)
+// Даже если черновик повторяет прежний текст, за ним уже может быть другая публикация.
+// Ту же пару берёт MailTemplateEditor для повтора после потери ответа.
+const mailTextVersion = (row?: StoredText) =>
+  draftVersion({ draft: row?.draft ?? null, published: row?.published ?? null })
 
 const storedText = { draft: mailTemplateTexts.draft, published: mailTemplateTexts.published }
 
@@ -150,7 +148,7 @@ export function mailTemplateRoutes(db: Db, scope: 'site' | 'installation', learn
           c.req.valid('query').version,
         )
         if (!discarded) return c.json(draftChanged(MAIL_CHANGED), 409)
-        // Черновик могли уже опубликовать: версия у того же текста прежняя, а редактору нужен он сам
+        // Черновик могли уже опубликовать. Редактору нужен и текст, и его новая версия
         const { published } = discarded
         return c.json({ ok: true, version: mailTextVersion(discarded), published }, 200)
       })
@@ -265,6 +263,10 @@ async function save(
   return db.transaction(async (tx): Promise<StoredText | undefined> => {
     const current = await lockText(tx, siteId, template)
     if (version !== undefined) {
+      // Отменять уже нечего. Возвращаем действующий текст вместе с его версией.
+      if (values.draft === null && !values.published && !current?.draft) {
+        return current ?? { draft: null, published: null }
+      }
       // Ответ на эту же публикацию потерялся, и её повторили: в базе уже то, о чём просят
       const done =
         current && values.published && !current.draft

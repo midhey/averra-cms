@@ -14,6 +14,8 @@ import {
 
 /** Страница сайта: обычная из снимка или страница записи, собранная из шаблона её типа */
 export type SitePage = {
+  /** У обычной страницы есть свой id, у страницы записи — record.id */
+  id?: string
   slug: string
   title: string
   content: PageContent

@@ -90,19 +90,10 @@ export function leadsRoutes({
       // по LEADS_EXPORT_BATCH, и каждая порция уходит в ответ, когда её готов принять клиент.
       // В памяти API — одна порция, а не все заявки за срок хранения. Значения-формулы
       // обезврежены (csv.ts)
-      .get('/export', validate('param', SiteParams), site('leads.read'), async (c) => {
+      .get('/export', validate('param', SiteParams), site('leads.read'), (c) => {
         const { siteId } = c.req.valid('param')
-        const columns = await repo.exportColumns(siteId)
         const date = new Date().toISOString().slice(0, 10)
-        const stream = csvExportStream(
-          leadsCsvHeader(columns),
-          (after: ExportCursor | undefined) => repo.exportBatch(siteId, after),
-          (lead) => ({ at: lead.cursorAt, id: lead.id }),
-          (lead) => leadCsvRow(lead, columns),
-          (error) =>
-            console.error(`Выгрузка CSV заявок сайта ${siteId} оборвалась`, errorForLog(error)),
-        )
-        return c.body(stream, 200, {
+        return c.body(exportLeads(db, siteId), 200, {
           'Content-Type': 'text/csv; charset=utf-8',
           'Content-Disposition': `attachment; filename="leads-${date}.csv"`,
           'Cache-Control': 'no-store',
@@ -173,4 +164,75 @@ export function leadsRoutes({
         return c.body(null, 204)
       })
   )
+}
+
+/**
+ * Сколько скачивание может стоять, не читая ответ. Снимок держит транзакцию и соединение с базой,
+ * а загрузку в браузере можно поставить на паузу на часы: тогда выгрузка обрывается сама
+ */
+const LEADS_EXPORT_IDLE_MS = 60_000
+
+// До первого чтения соединение свободно, даже если клиент запросил только заголовки.
+// Это важно для PGlite, где открытая транзакция задержит все остальные запросы.
+export function exportLeads(db: Db, siteId: string, idleMs = LEADS_EXPORT_IDLE_MS) {
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined
+  let idle: ReturnType<typeof setTimeout> | undefined
+  const release = () => {
+    clearTimeout(idle)
+    return reader?.cancel()
+  }
+  return new ReadableStream<Uint8Array>(
+    {
+      async pull(controller) {
+        clearTimeout(idle)
+        reader ??= exportSnapshot(db, siteId)
+        const chunk = await reader.read()
+        if (chunk.done) return controller.close()
+        controller.enqueue(chunk.value)
+        idle = setTimeout(() => {
+          void release()
+          controller.error(new Error('Скачивание CSV заявок остановилось: выгрузка прервана'))
+        }, idleMs)
+      },
+      cancel: release,
+    },
+    { highWaterMark: 0 },
+  )
+}
+
+function exportSnapshot(db: Db, siteId: string) {
+  // Новая заявка может добавить колонку даже при том же времени создания.
+  // Держим один снимок до конца чтения или отмены скачивания клиентом.
+  const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>()
+  let batchError: unknown
+  void db
+    .transaction(
+      async (tx) => {
+        const snapshot = leadsRepo(tx)
+        const columns = await snapshot.exportColumns(siteId)
+        const stream = csvExportStream(
+          leadsCsvHeader(columns),
+          (after: ExportCursor | undefined) => snapshot.exportBatch(siteId, after),
+          (lead) => ({ at: lead.cursorAt, id: lead.id }),
+          (lead) => leadCsvRow(lead, columns),
+          (error) => {
+            batchError = error
+          },
+        )
+        await stream.pipeTo(writable, { preventClose: true, preventAbort: true })
+      },
+      { isolationLevel: 'repeatable read', accessMode: 'read only' },
+    )
+    .then(() => writable.close())
+    .catch(async (error: unknown) => {
+      if (batchError || error) {
+        console.error(
+          `Выгрузка CSV заявок сайта ${siteId} оборвалась`,
+          errorForLog(batchError ?? error),
+        )
+      }
+      await writable.abort(new Error('Выгрузка CSV оборвалась'))
+    })
+
+  return readable.getReader()
 }

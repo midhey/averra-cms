@@ -1,6 +1,5 @@
 import {
   ExistingPageSlug,
-  formAnchorIssues,
   MAIN_PAGE_SLUG,
   missingSectionMessage,
   NewPage,
@@ -42,7 +41,7 @@ import { recordTypesOf } from '../shared/stored-records'
 import { readStoredSettings } from '../shared/stored-settings'
 import { publishedTheme } from '../shared/stored-theme'
 import { movePage, previewMove, previewRemoval, removePage } from './move'
-import { sitesRepo } from './repo'
+import { FormAnchorConflict, sitesRepo } from './repo'
 import { setupChecklist } from './setup'
 import { siteSnapshot } from './snapshot'
 import { isRecordTemplate, templateRefusal } from './template-access'
@@ -436,10 +435,10 @@ export function sitesRoutes({
             const custom = await checkPageCustomBlocks(db, siteId, draft.data)
             if (custom.issues.length > 0) return c.json(customBlocksConflict(custom.issues), 409)
             const types = await recordTypesOf(db, siteId)
-            const problems = [
-              ...recordListIssues(draft.data.blocks, new Set(types.map(({ key }) => key))),
-              ...formAnchorIssues(draft.data.blocks),
-            ]
+            const problems = recordListIssues(
+              draft.data.blocks,
+              new Set(types.map(({ key }) => key)),
+            )
             const { blocks } = draft.data
             if (
               !problems.length &&
@@ -460,7 +459,19 @@ export function sitesRoutes({
             }
           }
           // Версия сверяется ещё раз в самой публикации: черновик могли сохранить между запросами
-          const page = await repo.publish(siteId, slug, c.var.actor, updatedAt, seen)
+          const page = await repo
+            .publish(siteId, slug, c.var.actor, updatedAt, seen)
+            .catch((error: unknown) => {
+              if (error instanceof FormAnchorConflict) return error
+              throw error
+            })
+          if (page instanceof FormAnchorConflict) {
+            const issues = page.issues.map(({ path, message }) => ({
+              path: ['content', ...path].join('.'),
+              message,
+            }))
+            return c.json(conflict(`Страницу не опубликовать. ${page.message}`, issues), 409)
+          }
           if (!page && (updatedAt !== undefined || seen !== undefined)) {
             return c.json(draftChanged(PAGE_CHANGED), 409)
           }

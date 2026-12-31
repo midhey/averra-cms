@@ -127,6 +127,7 @@ describe('карточка и список заявок', () => {
       formTitle: 'Замер',
       source: 'block' as const,
     }
+    expect(leadSource({ ...block, pageId: null }, 'Другая услуга')).toBe('/ · форма «Замер»')
     expect(leadSource(block)).toBe('/ · форма «Замер»')
     expect(leadSource(block, 'Главная')).toBe('Главная · форма «Замер»')
     expect(

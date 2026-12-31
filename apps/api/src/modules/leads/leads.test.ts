@@ -8,6 +8,7 @@ import { memoryMailer } from '../../mail/memory-mailer'
 import { createTestApi, sendQueue, type TestApi } from '../../testing'
 import { LEAD_BODY_LIMIT } from './public-routes'
 import { LEADS_EXPORT_BATCH, leadsRepo } from './repo'
+import { exportLeads } from './routes'
 
 // Заявки с форм: открытый приём по опубликованной версии, антиспам, письма через очередь
 // в той же транзакции и раздел «Заявки» в админке. Всё — настоящими запросами, как их шлёт
@@ -111,6 +112,7 @@ type SubmitOptions = {
   slug?: string
   blockId?: string
   /** Время публикации версии, которую видел посетитель: ?v= в адресе формы (formActionFor) */
+  pageId?: string
   seenAt?: string
 }
 
@@ -120,8 +122,10 @@ type SubmitOptions = {
  */
 function submit(siteId: string, fields: Record<string, string>, options: SubmitOptions = {}) {
   const { testApi = api, headers = {}, slug = 'index', blockId = 'lead', seenAt } = options
-  const query = seenAt === undefined ? '' : `?v=${encodeURIComponent(seenAt)}`
-  return testApi.app.request(`/api/forms/${siteId}/${slug}/${blockId}${query}`, {
+  const query = new URLSearchParams()
+  if (seenAt !== undefined) query.set('v', seenAt)
+  if (options.pageId) query.set('p', options.pageId)
+  return testApi.app.request(`/api/forms/${siteId}/${slug}/${blockId}?${query}`, {
     method: 'POST',
     headers: {
       'content-type': 'application/x-www-form-urlencoded',
@@ -252,9 +256,9 @@ describe('приём заявки', () => {
     const secondSeen = await publishedAt()
     expect(secondSeen).not.toBe(firstSeen)
 
-    const consentOf = async (seenAt?: string) => {
+    const consentOf = async (seenAt?: string, status = 303) => {
       await api.db.delete(leads).where(eq(leads.siteId, siteId))
-      expect((await submit(siteId, validFields(), { seenAt })).status).toBe(303)
+      expect((await submit(siteId, validFields(), { seenAt })).status).toBe(status)
       const [lead] = await leadsOf(api, siteId)
       return {
         text: lead?.consentText,
@@ -269,10 +273,67 @@ describe('приём заявки', () => {
     })
     const current = { text: 'Новое согласие', policy: '/policy-2', version: 2 }
     expect(await consentOf(secondSeen)).toEqual(current)
-    // Без отметки, с кривой или с выдуманной — согласие нынешней версии, как раньше
     expect(await consentOf()).toEqual(current)
-    expect(await consentOf('вчера')).toEqual(current)
-    expect(await consentOf('2001-01-01T00:00:00.000Z')).toEqual(current)
+    for (const unknown of ['вчера', '2001-01-01T00:00:00.000Z']) {
+      expect(await consentOf(unknown, 200)).toMatchObject({ version: null, policy: '' })
+    }
+  })
+
+  it('после пересоздания страницы сохраняет ответы с пометкой без согласия новой формы', async () => {
+    const siteId = await siteWithForm()
+    const slug = 'zapis'
+    await saveDraft(api, siteId, [formBlock()], owner.headers, slug)
+    await publish(api, siteId, owner.headers, slug)
+    const [old] = await api.db
+      .delete(pages)
+      .where(and(eq(pages.siteId, siteId), eq(pages.slug, slug)))
+      .returning()
+    if (!old?.publishedAt) throw new Error('Нет публикации')
+    const seenAt = old.publishedAt.toISOString()
+    const replacement = formBlock({
+      ...formProps,
+      fields: formProps.fields.slice(0, 2),
+      consentText: 'Новое согласие',
+    })
+    await saveDraft(api, siteId, [replacement], owner.headers, slug)
+    await publish(api, siteId, owner.headers, slug)
+    const fields = validFields({ email: freshEmail(), comment: 'После 19', _av_utm_source: 'ya' })
+    for (const headers of [{ accept: 'text/html' }, { accept: 'application/json' }]) {
+      const res = await submit(siteId, fields, {
+        slug,
+        seenAt,
+        headers,
+        ...(headers.accept === 'text/html' ? { pageId: old.id } : {}),
+      })
+      expect(res.status).toBe(200)
+      if (headers.accept === 'text/html') {
+        const page = await res.text()
+        expect(page).toContain('Заявка принята')
+        // Обратно на страницу сайта, а не к форме: её якоря в новой публикации может не быть
+        expect(page).toContain(`<a href="${SITE_ORIGIN}/${slug}">Вернуться на сайт</a>`)
+      } else expect(await res.json()).toEqual({ status: 'accepted' })
+    }
+    const saved = await leadsOf(api, siteId)
+    expect(saved).toHaveLength(2)
+    for (const lead of saved) {
+      expect(lead).toMatchObject({
+        pageId: null,
+        pageSlug: slug,
+        pageVersion: null,
+        consentPolicyUrl: '',
+        formTitle: 'Неизвестная версия формы',
+        consentText: expect.stringContaining('неизвестен'),
+      })
+      expect(lead.data).toHaveLength(4)
+      expect(lead.data).toContainEqual(
+        expect.objectContaining({ name: 'comment', value: 'После 19' }),
+      )
+    }
+    const mails = await outboxOf(api, siteId)
+    expect(mails.length).toBeGreaterThan(0)
+    for (const mail of mails)
+      expect(mail.data).toMatchObject({ formTitle: 'Неизвестная версия формы' })
+    expect((await submit(siteId, { ...fields, consent: '' }, { slug, seenAt })).status).toBe(400)
   })
 
   it('вкладка со старой формой: ответы ложатся под её подписями, новых полей не требуем', async () => {
@@ -283,12 +344,24 @@ describe('приём заявки', () => {
     const [name, phone] = formProps.fields
     const wish = { name: 'wish', type: 'textarea', label: 'Пожелания' }
     const city = { name: 'city', type: 'text', label: 'Город', required: true }
-    await saveDraft(api, siteId, [formBlock({ ...formProps, fields: [name, phone, wish, city] })])
+    await saveDraft(api, siteId, [
+      formBlock({
+        ...formProps,
+        title: 'Платный курс',
+        successText: 'Курс заказан',
+        fields: [name, phone, wish, city],
+      }),
+    ])
     await publish(api, siteId)
 
     const fields = validFields({ comment: 'Нужен ремонт', extra: 'чужое' })
     expect((await submit(siteId, fields, { seenAt })).status).toBe(303)
     const [lead] = await leadsOf(api, siteId)
+    expect(lead?.formTitle).toBe(formProps.title)
+    const mail = (await outboxOf(api, siteId)).find((row) => row.template === 'lead-new')
+    expect(mail?.data).toMatchObject({ formTitle: formProps.title })
+    const html = await submit(siteId, fields, { seenAt, headers: { origin: '', referer: '' } })
+    expect(await html.text()).toContain('Спасибо! Заявка отправлена')
     expect(lead?.data).toHaveLength(formProps.fields.length)
     expect(lead?.data).toContainEqual({
       name: 'comment',
@@ -309,6 +382,16 @@ describe('приём заявки', () => {
     })
     expect(res.status).toBe(409)
     expect(await res.text()).toContain('«lead-sent»')
+  })
+
+  it('на старой странице с занятым якорем возвращает к подтверждению отправки', async () => {
+    const siteId = await siteWithForm()
+    const published = PageContent.parse({
+      blocks: [{ id: 'lead-sent', type: 'text', props: { body: 'Текст' } }, formBlock()],
+    })
+    await api.db.update(pages).set({ published }).where(eq(pages.siteId, siteId))
+    const res = await submit(siteId, validFields())
+    expect(res.headers.get('location')).toBe(`${SITE_ORIGIN}/?sent=lead#~sent-lead`)
   })
 
   it('принимает форму и возвращает на страницу с якорем успеха (303)', async () => {
@@ -1137,6 +1220,7 @@ describe('раздел «Заявки» в админке', () => {
         'data',
         'formTitle',
         'id',
+        'pageId',
         'pageSlug',
         'recordTitle',
         'source',
@@ -1236,6 +1320,66 @@ describe('раздел «Заявки» в админке', () => {
     expect(row).toContain(`"'@SUM(1)"`)
     expect(row).toContain('"новая";"/";"Оставьте заявку"')
     expect(row).toContain('"нет"')
+  })
+
+  it('CSV потоком: заявка, поступившая после расчёта колонок, целиком остаётся до следующей выгрузки', async () => {
+    const siteId = await siteWithForm()
+    await submit(siteId, validFields())
+    const exportCsv = () =>
+      api.app.request(`${leadsUrl(siteId)}/export`, { headers: owner.headers })
+    const res = await exportCsv()
+    // Второй ответ начнём читать только после вставки. До чтения он не держит снимок.
+    const pending = await exportCsv()
+    const reader = res.body?.getReader()
+    if (!reader) throw new Error('Нет потока CSV')
+    const header = await reader.read()
+    expect(new TextDecoder().decode(header.value)).not.toContain('Телефон (2)')
+    // Заголовок уже сформирован. Вставку ставим перед чтением первой порции,
+    // не дожидаясь её завершения на единственном соединении PGlite.
+    const inserted = api.db
+      .insert(leads)
+      .values({
+        siteId,
+        pageSlug: 'index',
+        blockId: 'new',
+        formTitle: 'Два телефона',
+        data: [
+          { name: 'phone', label: 'Телефон', type: 'phone', value: '11111' },
+          { name: 'phone2', label: 'Телефон', type: 'phone', value: '22222' },
+        ],
+        consentText: 'Согласен',
+        consentPolicyUrl: '/privacy',
+        consentedAt: new Date(),
+      })
+      .execute()
+    const csv = new TextDecoder().decode((await reader.read()).value)
+    expect((await reader.read()).done).toBe(true)
+    await inserted
+    expect(csv).toContain('Анна')
+    expect(csv).not.toContain('Два телефона')
+    const next = await pending.text()
+    expect(next).toContain('Телефон (2)')
+    expect(next).toContain('"11111";"22222"')
+  })
+
+  it('CSV потоком: отмена скачивания освобождает соединение', async () => {
+    const siteId = await siteWithForm()
+    await submit(siteId, validFields())
+    const res = await api.app.request(`${leadsUrl(siteId)}/export`, { headers: owner.headers })
+    const reader = res.body?.getReader()
+    expect((await reader?.read())?.done).toBe(false)
+    await reader?.cancel()
+    expect(await leadsOf(api, siteId)).toHaveLength(1)
+  })
+
+  it('CSV потоком: остановленное скачивание само отпускает соединение', async () => {
+    const siteId = await siteWithForm()
+    await submit(siteId, validFields())
+    const reader = exportLeads(api.db, siteId, 20).getReader()
+    expect((await reader.read()).done).toBe(false)
+    // Клиент больше не читает. Пока снимок открыт, PGlite не ответил бы и на этот запрос
+    expect(await leadsOf(api, siteId)).toHaveLength(1)
+    await expect(reader.read()).rejects.toThrow('выгрузка прервана')
   })
 
   it('CSV потоком: заявки больше одной порции — все, по одному разу, новые сверху', async () => {
@@ -1440,6 +1584,38 @@ describe('раздел «Заявки» в админке', () => {
       ['""', '"Новая"', `"'+7 900 000-00-02"`],
       ['""', '"Старая"', `"'+7 900 000-00-01"`],
     ])
+  })
+
+  it('CSV: готовый суффикс подписи и служебное название не дублируют колонки', async () => {
+    const siteId = await siteWithForm()
+    await api.db.insert(leads).values({
+      siteId,
+      pageSlug: 'index',
+      blockId: 'lead',
+      formTitle: 'Заявка',
+      data: ['Телефон', 'Телефон', 'Телефон (2)', 'Статус'].map((label, i) => ({
+        name: `field${i}`,
+        type: 'text' as const,
+        label,
+        value: String(i + 1),
+      })),
+      consentText: 'Согласен',
+      consentPolicyUrl: '/privacy',
+      consentedAt: new Date(),
+    })
+    const res = await api.app.request(`${leadsUrl(siteId)}/export`, { headers: owner.headers })
+    const [header, row] = (await res.text())
+      .trim()
+      .split('\r\n')
+      .map((line) => line.split(';'))
+    expect(new Set(header).size).toBe(header?.length)
+    expect(header?.slice(4, 8)).toEqual([
+      '"Телефон"',
+      '"Телефон (3)"',
+      '"Телефон (2)"',
+      '"Статус (2)"',
+    ])
+    expect(row?.slice(4, 8)).toEqual(['"1"', '"2"', '"3"', '"4"'])
   })
 
   it('опубликованная форма, которая не проходит нынешнюю схему: 404 и строка в лог', async () => {

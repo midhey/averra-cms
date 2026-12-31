@@ -147,7 +147,18 @@ test('обзор берёт только последние заявки и то
   await expect(section.getByRole('link').filter({ hasText: name })).toBeVisible()
   expect(body.items.length).toBeLessThanOrEqual(3)
   expect(Object.keys(body.items[0] ?? {}).sort()).toEqual(
-    ['createdAt', 'data', 'formTitle', 'id', 'pageSlug', 'recordTitle', 'source', 'status'].sort(),
+    // pageId — не для ссылки: по нему карточка отличает заявку со страницы, которой уже нет
+    [
+      'createdAt',
+      'data',
+      'formTitle',
+      'id',
+      'pageId',
+      'pageSlug',
+      'recordTitle',
+      'source',
+      'status',
+    ].sort(),
   )
   // Загрузчик и экран могут спросить дважды, но только последние, а не весь список
   expect(requests.length).toBeGreaterThan(0)

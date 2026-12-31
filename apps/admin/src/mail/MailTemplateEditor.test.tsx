@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { DRAFT_CHANGED_CODE } from '@averra/schema'
+import { DRAFT_CHANGED_CODE, draftVersion } from '@averra/schema'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -60,6 +60,32 @@ describe('редактор письма', () => {
       { ...text, body: '{siteName}Здравствуйте!' },
       'v1',
     )
+  })
+
+  it('после обрыва связи повтор учитывает черновик вместе с действующим письмом', async () => {
+    const published = { ...text, subject: 'На сайте' }
+    const saved = draftVersion({ draft: text, published })
+    let first = true
+    const action = vi.fn(async (_action: string, _text: unknown, version: string) => {
+      if (first) {
+        first = false
+        throw new ApiRequestError(502, 'Нет ответа')
+      }
+      if (version !== saved)
+        throw new ApiRequestError(409, 'Текст изменили', [], DRAFT_CHANGED_CODE)
+      return { version: 'v3' }
+    })
+    render(
+      <ConfirmProvider>
+        <MailTemplateEditor template={{ ...template, published }} onAction={action} />
+      </ConfirmProvider>,
+    )
+    const save = screen.getByRole('button', { name: 'Сохранить черновик' })
+    await userEvent.click(save)
+    await userEvent.type(screen.getByLabelText('Тема'), '!')
+    await userEvent.click(save)
+    expect(action).toHaveBeenLastCalledWith('draft', { ...text, subject: 'Спасибо!' }, saved)
+    expect(await screen.findByText('Черновик сохранён')).toBeTruthy()
   })
 
   it('черновик изменили в другом месте: свежая версия заменяет текст и версию', async () => {

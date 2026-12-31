@@ -925,11 +925,40 @@ describe('заявка со старой вкладки, когда прежни
       { pageId: first.id, pageSlug: 'arhiv/zapis', consentText: 'Согласие первой' },
     ])
     await db.delete(leads).where(eq(leads.siteId, demoSiteId))
-    // Копия — своей странице; неизвестная версия — тоже той, что сейчас по адресу
-    for (const seenAt of [copy.publishedAt, new Date(0)]) {
-      expect((await submit(seenAt)).status).toBe(303)
-    }
-    expect((await saved()).map((lead) => lead.pageId)).toEqual([copy.id, copy.id])
+    expect((await submit(copy.publishedAt)).status).toBe(303)
+    expect((await submit(new Date(0))).status).toBe(200)
+    expect((await saved()).map((lead) => lead.pageId)).toEqual(
+      expect.arrayContaining([copy.id, null]),
+    )
+  })
+
+  it('подвал на прежнем адресе возвращает к исходной странице и сохраняет заявку у неё', async () => {
+    await add('privacy')
+    await db
+      .update(sites)
+      .set({
+        footerPublished: { layout: 'big' },
+        settings: { cookies: { policyPage: 'privacy' } },
+      })
+      .where(eq(sites.id, demoSiteId))
+    await add('zapis')
+    const first = await rowOf('zapis')
+    await add('arhiv')
+    await add('dizain')
+    await ok(await move('zapis', { parent: 'arhiv', segment: 'zapis' }))
+    await ok(await move('dizain', { parent: null, segment: 'zapis' }))
+    const res = await app.request(`/api/forms/${demoSiteId}/zapis/~footer?p=${first.id}`, {
+      method: 'POST',
+      headers: { origin: 'https://example.ru', accept: 'text/html' },
+      body: new URLSearchParams({ phone: '+7 900 123-45-67', consent: 'yes' }),
+    })
+    expect(res.status).toBe(303)
+    expect(res.headers.get('location')).toBe(
+      'https://example.ru/arhiv/zapis?sent=~footer#~footer-sent',
+    )
+    expect(await saved()).toMatchObject([
+      { pageId: first.id, pageSlug: 'arhiv/zapis', source: 'footer' },
+    ])
   })
 
   it('документ политики перенесли: заявка записывает адрес, который видел посетитель', async () => {

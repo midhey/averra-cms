@@ -76,7 +76,9 @@ export function MailTemplateEditor({
       // Ответ на прошлое сохранение черновика мог потеряться: повтор с версией отправленного текста
       const result =
         action === 'draft'
-          ? await retry(text, (lost) => onAction(action, text, lost ?? version.current))
+          ? await retry({ draft: text, published: state.published }, (lost) =>
+              onAction(action, text, lost ?? version.current),
+            )
           : await onAction(action, text, version.current)
       if (result && 'version' in result) version.current = result.version
       if (action === 'preview' && result && 'html' in result) setPreview(result)

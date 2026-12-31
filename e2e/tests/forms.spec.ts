@@ -203,6 +203,7 @@ test('форма на неглавной странице без JavaScript: п�
 
   const site = await visitor(browser, `/${slug}`)
   try {
+    await expect(site.form).toHaveAttribute('action', /about-form\?v=[^&]+&p=[a-f0-9-]{36}$/)
     await site.form.getByLabel('Имя').fill('Пётр Со Страницы')
     await site.form.getByLabel('Телефон').fill('+7 900 765-43-21')
     await site.form.getByLabel('Я согласен на обработку персональных данных').check()

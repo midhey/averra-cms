@@ -488,6 +488,9 @@ describe('удаление страницы', () => {
       expect(moved.status).toBe(200)
       await insertPage(site.id, 'zayavka')
       for (const policyUrl of [
+        '/rules/index.html',
+        'https://example.ru/rules/index.html?doc=1#p',
+        '/rules.html',
         '//example.ru/rules/',
         'http://example.ru/rules/',
         'https://example.ru/%70ravila/',
@@ -516,6 +519,8 @@ describe('удаление страницы', () => {
         return legalPageUses(db, { id: site.id, settings: {} }, rules, { siteUrl })
       }
       for (const href of [
+        '/rules/index.html?v=1',
+        'https://пример.рф/rules/index.html',
         'https://пример.рф/rules/?v=1',
         'https://xn--e1afmkfd.xn--p1ai:443/rules#p1',
         'https://пример.рф/pravila',

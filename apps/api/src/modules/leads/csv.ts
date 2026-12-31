@@ -5,6 +5,7 @@ import {
   leadFormLabel,
   UTM_KEYS,
 } from '@averra/schema'
+import { csvCell } from '../../csv'
 import type { StoredLeadField } from '../../db/schema'
 import { displayValue, pagePath } from './service'
 
@@ -33,16 +34,28 @@ type CsvLead = {
 export type LeadColumn = { label: string; nth: number }
 
 /** Заголовок CSV заявок: дата (по Москве), статус, страница, форма и колонки полей */
-export const leadsCsvHeader = (columns: readonly LeadColumn[]) => [
-  'Дата (МСК)',
-  'Статус',
-  'Страница',
-  'Форма',
-  ...columns.map(({ label, nth }) => (nth === 1 ? label : `${label} (${nth})`)),
-  ...UTM_KEYS,
-  'Адрес страницы',
-  'Домен Referer',
-]
+export function leadsCsvHeader(columns: readonly LeadColumn[]) {
+  const start = ['Дата (МСК)', 'Статус', 'Страница', 'Форма']
+  const end = [...UTM_KEYS, 'Адрес страницы', 'Домен Referer']
+  // Учитываем и апостроф перед формулой. Суффикс не должен занять настоящую
+  // подпись, даже если её колонка стоит правее или поля переставили.
+  const used = new Set([...start, ...end].map(csvCell))
+  const reserved = new Set(columns.map(({ label }) => csvCell(label)))
+  const fields = columns.map(({ label, nth }) => {
+    if (nth === 1 && !used.has(csvCell(label))) {
+      used.add(csvCell(label))
+      return label
+    }
+    let suffix = Math.max(2, nth)
+    let title = `${label} (${suffix})`
+    while (used.has(csvCell(title)) || reserved.has(csvCell(title))) {
+      title = `${label} (${++suffix})`
+    }
+    used.add(csvCell(title))
+    return title
+  })
+  return [...start, ...fields, ...end]
+}
 
 /** Поля с одной подписью — по ключу, как в exportColumns (repo.ts): перестановка их не путает */
 const byKey = (a: StoredLeadField, b: StoredLeadField) => (a.name < b.name ? -1 : 1)
