@@ -1,9 +1,7 @@
 import type { voiceHost } from './client'
+import { oggOpusDuration } from './ogg-opus'
 
 const PHRASE = { text: 'Hello.', voice: 'af_heart', speed: 1 } as const
-
-/** Начало файла Ogg: контейнер отвечает только им. Разбор записи целиком — дело модуля обучения */
-const isOgg = (bytes: Uint8Array) => new TextDecoder().decode(bytes.subarray(0, 4)) === 'OggS'
 
 /**
  * Записывает ли контейнер озвучки фразы. Он отвечает и тогда, когда модель в нём не загружается,
@@ -24,7 +22,7 @@ export async function checkVoice(
     const started = performance.now()
     try {
       const bytes = await speak(PHRASE, deadline)
-      if (!isOgg(bytes)) throw new Error('Пробная запись не читается')
+      if (!oggOpusDuration(bytes)) throw new Error('Пробная запись не читается')
       return Math.round(performance.now() - started)
     } catch (error) {
       if (deadline.aborted) {
