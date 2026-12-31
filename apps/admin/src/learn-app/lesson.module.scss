@@ -251,6 +251,9 @@
   inset-inline-end: ui.rem(16);
   font-size: ui.rem(13);
 
+  // На телефоне круг меньше слова с полями: без запрета «ЗАЧЁТ» рвётся на две строки
+  white-space: nowrap;
+
   @include ui.breakpoint-down(small) {
     --stamp-size: 3.25rem;
 
