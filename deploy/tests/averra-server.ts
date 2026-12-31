@@ -72,6 +72,9 @@ export type Fakes = {
   dbDownFrom?: string
   /** С какого вызова docker (регулярное выражение) база принимает запросы, но не отвечает на них */
   dbHangsFrom?: string
+  /** Только первый совпавший запрос зависает, повтор может пройти. */
+  dbHangsOnce?: string
+  dbTransferTimeout?: number
   /** Таблицу внешней базы держит другой сеанс: страховочный дамп (dump) или загрузка (load) её ждут */
   dbLockedOn?: 'dump' | 'load'
   /** Сколько секунд откат ждёт ответа базы (AVERRA_DB_TIMEOUT) */
@@ -150,6 +153,10 @@ export type Fakes = {
   noManifest?: string
   /** Внешняя база не отвечает (клиент PostgreSQL не соединяется) */
   extDown?: boolean
+  uploadOnStart?: boolean
+  stopFailsAfterStart?: boolean
+  lostCommit?: boolean
+  restoredSite?: string
   /** Загрузка дампа во внешнюю базу (одна транзакция) падает — база не меняется */
   loadFails?: boolean
   /**
@@ -378,7 +385,7 @@ exec ${systemBin}/rmdir "$@"
   function run(args: string[], fakes: Fakes = {}) {
     const inBash = fakes.headLines
       ? `PATH="$AVERRA_FAKE_BIN:$PATH"; bash "$@" | head -n ${fakes.headLines}; exit \${PIPESTATUS[0]}`
-      : 'PATH="$AVERRA_FAKE_BIN:$PATH" exec bash "$@"'
+      : 'FAKE_MAIN_PID=$$ PATH="$AVERRA_FAKE_BIN:$PATH" exec bash "$@"'
     const env: Record<string, string> = {
       ...process.env,
       AVERRA_FAKE_BIN: pathEntry(bin),
@@ -409,6 +416,8 @@ exec ${systemBin}/rmdir "$@"
     if (fakes.mediaRunCode) env.FAKE_MEDIA_RUN_CODE = String(fakes.mediaRunCode)
     if (fakes.dbDownCalls) env.FAKE_DB_DOWN_CALLS = String(fakes.dbDownCalls)
     if (fakes.dbDownFrom) env.FAKE_DB_DOWN_FROM = fakes.dbDownFrom
+    if (fakes.dbHangsOnce) env.FAKE_DB_HANGS_ONCE = fakes.dbHangsOnce
+    if (fakes.dbTransferTimeout) env.AVERRA_DB_TRANSFER_TIMEOUT = String(fakes.dbTransferTimeout)
     if (fakes.dbHangsFrom) env.FAKE_DB_HANGS_FROM = fakes.dbHangsFrom
     if (fakes.dbLockedOn) env.FAKE_DB_LOCKED_ON = fakes.dbLockedOn
     if (fakes.noDeployFiles) env.FAKE_NO_DEPLOY_FILES = '1'
@@ -436,6 +445,10 @@ exec ${systemBin}/rmdir "$@"
     if (fakes.writeFailsOn) env.FAKE_WRITE_FAILS_ON = fakes.writeFailsOn
     if (fakes.writeFailsFrom) env.FAKE_WRITE_FAILS_FROM = fakes.writeFailsFrom
     if (fakes.extDown) env.FAKE_EXT_DOWN = '1'
+    if (fakes.uploadOnStart) env.FAKE_UPLOAD_ON_START = '1'
+    if (fakes.stopFailsAfterStart) env.FAKE_STOP_FAILS_AFTER_START = '1'
+    if (fakes.lostCommit) env.FAKE_LOST_COMMIT = '1'
+    if (fakes.restoredSite) env.FAKE_RESTORED_SITE = fakes.restoredSite
     if (fakes.loadFails) env.FAKE_LOAD_FAILS = '1'
     if (fakes.killSelfOn) env.FAKE_KILL_SELF_ON = fakes.killSelfOn
     if (fakes.killAfterOn) env.FAKE_KILL_AFTER_ON = fakes.killAfterOn

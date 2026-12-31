@@ -52,10 +52,12 @@ describe('внешняя база (install.sh --external-db)', () => {
     }
     expect(client.map((line) => line.replace(/^.*alpine3\.24 /, ''))).toEqual([
       // Каких файлов требует база до копии
-      "psql -X -tAc select to_regclass('public.media') is not null",
-      expect.stringContaining("psql -X -tAc select 'media/' || m.site_id"),
-      "psql -X -tAc select to_regclass('public.learn_audio') is not null",
-      "psql -X -tAc select 'media/' || file from learn_audio",
+      "psql -X -qtAc set local lock_timeout = '30s'; select to_regclass('public.media') is not null",
+      expect.stringContaining(
+        "psql -X -qtAc set local lock_timeout = '30s'; select 'media/' || m.site_id",
+      ),
+      "psql -X -qtAc set local lock_timeout = '30s'; select to_regclass('public.learn_audio') is not null",
+      "psql -X -qtAc set local lock_timeout = '30s'; select 'media/' || file from learn_audio",
       'pg_dump -Fc',
       'psql -X -tAc select count(*) from drizzle.__drizzle_migrations',
       "psql -X -tAc select count(*) from information_schema.tables where table_schema = 'public'",
@@ -65,7 +67,8 @@ describe('внешняя база (install.sh --external-db)', () => {
     const verify = calls.filter(
       (line) => line.includes('averra-verify-') || line.includes('label='),
     )
-    const query = 'docker exec NAME psql -X -h 127.0.0.1 -U postgres -d averra_verify -tAc'
+    const query =
+      "docker exec NAME psql -X -h 127.0.0.1 -U postgres -d averra_verify -qtAc set local lock_timeout = '30s';"
     expect(verify.map((line) => line.replace(/averra-verify-[\d-]+/g, 'NAME'))).toEqual([
       'docker ps -aq --filter label=averra.verify=1',
       'docker run -d --rm --name NAME --label averra.verify=1 --network none -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=averra_verify postgres:18.6-alpine3.24 postgres -c fsync=off -c shared_buffers=32MB -c max_connections=10',
@@ -92,13 +95,16 @@ describe('внешняя база (install.sh --external-db)', () => {
     expect(srv.state('backup-last.json')).toMatchObject({ ok: true, verified: true })
   })
 
-  it('CA провайдера в адресе — клиент проверяет сертификат по нему', () => {
-    const url = EXT_URL.replace('verify-full', 'verify-full&sslrootcert=/run/averra-db/ca.pem')
-    const srv = server({ external: true, env: [`DATABASE_URL='${url}'`] })
-    expect(srv.run(['backup']).status).toBe(0)
-    expect(srv.log('pg-env.log')).toContain('rootcert=/run/averra-db/ca.pem\n')
-    expect(srv.log('pg-env.log')).not.toContain('rootcert=system')
-  })
+  it.each(['ca.pem', `ca-${'a'.repeat(64)}.pem`])(
+    'CA провайдера в адресе — клиент проверяет сертификат по нему (%s)',
+    (ca) => {
+      const url = EXT_URL.replace('verify-full', `verify-full&sslrootcert=/run/averra-db/${ca}`)
+      const srv = server({ external: true, env: [`DATABASE_URL='${url}'`] })
+      expect(srv.run(['backup']).status).toBe(0)
+      expect(srv.log('pg-env.log')).toContain(`rootcert=/run/averra-db/${ca}\n`)
+      expect(srv.log('pg-env.log')).not.toContain('rootcert=system')
+    },
+  )
 
   it('дамп не встал во временный контейнер — бэкап не удался, контейнер всё равно удалён', () => {
     const srv = server({ external: true })
@@ -240,7 +246,10 @@ describe('внешняя база (install.sh --external-db)', () => {
     expect(run.status).toBe(1)
     expect(run.stderr).toContain('прежние база и медиатека на месте')
     expect(srv.migrations('ext')).toBe('17')
-    expect(srv.media()).toEqual(['site/after-backup.jpg'])
+    expect(srv.media()).toEqual([
+      expect.stringMatching(/^\.averra-before-restore-\d{8}-\d{6}\/site\/original\.jpg$/),
+      'site/after-backup.jpg',
+    ])
     const loads = srv.calls().filter((line) => line.includes('--single-transaction'))
     expect(loads).toHaveLength(2)
     expect(keptDumps(srv)).toHaveLength(1)
@@ -360,7 +369,11 @@ describe('внешняя база (install.sh --external-db)', () => {
     expect(run.status).toBe(1)
     expect(run.stderr).toContain('прежние база и медиатека на месте')
     expect(srv.migrations('ext')).toBe('17')
-    expect(srv.media()).toEqual(['site/after-backup.jpg', 'site/original.jpg'])
+    expect(srv.media()).toEqual([
+      expect.stringMatching(/^\.averra-before-restore-\d{8}-\d{6}\/site\/original\.jpg$/),
+      'site/after-backup.jpg',
+      'site/original.jpg',
+    ])
     expect(srv.running()).toBe('0.6.0')
     expect(srv.state('restore-last.json')).toMatchObject({
       result: 'failed',
@@ -396,7 +409,11 @@ describe('внешняя база (install.sh --external-db)', () => {
     const back = srv.run(['restore-dump', join(srv.dir, 'backups', safety ?? ''), '--yes'])
     expect(back.status, back.output).toBe(0)
     expect(srv.migrations('ext')).toBe('17')
-    expect(srv.media()).toEqual(['site/after-backup.jpg', 'site/original.jpg'])
+    expect(srv.media()).toEqual([
+      expect.stringMatching(/^\.averra-before-restore-\d{8}-\d{6}\/site\/original\.jpg$/),
+      'site/after-backup.jpg',
+      'site/original.jpg',
+    ])
     expect(srv.running()).toBe('0.6.0')
     // Медиатека и сайты возвращаются, пока API остановлен; прежний API собрал сайт из прежних картинок
     const steps = srv.calls()
@@ -433,7 +450,11 @@ describe('внешняя база (install.sh --external-db)', () => {
     const again = srv.run(['restore-dump', file, '--yes'])
     expect(again.status, again.output).toBe(0)
     expect(srv.migrations('ext')).toBe('17')
-    expect(srv.media()).toEqual(['site/after-backup.jpg', 'site/original.jpg'])
+    expect(srv.media()).toEqual([
+      expect.stringMatching(/^\.averra-before-restore-\d{8}-\d{6}\/site\/original\.jpg$/),
+      'site/after-backup.jpg',
+      'site/original.jpg',
+    ])
     expect(srv.state('restore-last.json')).toMatchObject({ result: 'ok', mediaDump: null })
     expect(srv.run(['restore', name ?? '', '--yes']).status).toBe(0)
   })
@@ -942,4 +963,58 @@ describe('внешняя база (install.sh --external-db)', () => {
       dbUp: null,
     })
   })
+})
+
+it.each(['restore', 'restore-dump'])('%s: потерян ответ после записи базы', (command) => {
+  const srv = server({ external: true })
+  expect(srv.run(['backup']).status).toBe(0)
+  const [name = ''] = srv.backups()
+  writeFileSync(join(srv.fake, 'db-ext'), '17\n')
+  const source = command === 'restore' ? name : join(srv.dir, 'backups', name, 'db.dump')
+  const run = srv.run([command, source, '--yes'], { lostCommit: true })
+  expect(run.status).not.toBe(0)
+  expect(srv.migrations('ext')).toBe('15')
+  expect(srv.running()).toBe('stopped')
+  const state = srv.state('restore-last.json')
+  expect(state.result).toBe('in-progress')
+  expect(readFileSync(join(srv.dir, 'backups', state.safetyDump), 'utf8')).toContain('DUMP 17')
+  expect(run.output).toContain('restore-dump')
+  expect(srv.run(['backup']).status).toBe(1)
+  expect(
+    srv.run(['restore-dump', join(srv.dir, 'backups', state.safetyDump), '--yes']).status,
+  ).toBe(0)
+  expect(srv.migrations('ext')).toBe('17')
+})
+
+it.each([true, false])('отказ остановки при откате обновления, внешняя база %s', (external) => {
+  const srv = server({ external })
+  const run = srv.run(['update', '--version', '0.7.0', '--yes'], {
+    stopFailsAfterStart: true,
+    caddyDown: ['0.7.0'],
+    migratesOn: '0.7.0',
+  })
+  expect(run.status, run.output).toBe(3)
+  expect(srv.running()).toBe('0.7.0')
+  expect(srv.migrations(external ? 'ext' : 'averra')).toBe('16')
+  expect(srv.calls().join('\n')).not.toMatch(/--single-transaction|RENAME TO/)
+  expect(existsSync(join(srv.dir, '.update-run'))).toBe(true)
+  expect(srv.run(['update-resume']).status).toBe(0)
+  expect(srv.running()).toBe('0.6.0')
+})
+
+it.each([true, false])('отказ остановки при откате восстановления, внешняя база %s', (external) => {
+  const srv = server({ external })
+  expect(srv.run(['backup']).status).toBe(0)
+  const [name = ''] = srv.backups()
+  srv.putMedia('site/new.jpg', 'после копии')
+  const run = srv.run(['restore', name, '--yes'], {
+    stopFailsAfterStart: true,
+    unhealthy: ['0.6.0'],
+  })
+  expect(run.status, run.output).toBe(3)
+  expect(srv.state('restore-last.json').result).toBe('in-progress')
+  expect(srv.mediaContent()['.averra-before-restore/site/new.jpg']).toBe('после копии')
+  expect(srv.calls().join('\n').split('stop api').at(-1)).not.toMatch(
+    /--single-transaction|RENAME TO|bring_back/,
+  )
 })

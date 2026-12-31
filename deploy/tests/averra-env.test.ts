@@ -74,3 +74,23 @@ describe('клиент внешней базы', () => {
     expect(run.stderr).toContain('sudo bash install.sh --dir /opt/averra --env-only --external-db')
   })
 })
+
+it('путь к сертификату при разборе адреса совпадает с точкой монтирования', () => {
+  const run = spawnSync(
+    bash,
+    [
+      '-c',
+      `
+    set -e
+    DB_CA_MOUNT=/run/test-db
+    pct_decode() { printf '%s' "$1"; }
+    ${shellFunction('db_url_parse')}
+    db_url_parse 'postgres://user:pass@db:5432/site' ca.pem
+    db_url_parse "$DBU_URL"
+    echo "$DBU_CA"
+  `,
+    ],
+    { encoding: 'utf8' },
+  )
+  expect(run.stdout.trim(), run.stderr).toBe('ca.pem')
+})

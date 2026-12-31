@@ -1,5 +1,13 @@
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { BACKUP_NAME, requestLine, server, stampAgo } from './averra-server'
@@ -32,8 +40,10 @@ describe('бэкап', () => {
 
     const calls = srv.calls()
     const steps = calls.map((line) => line.replace(/ -U averra/g, ''))
-    const liveDb = 'docker compose exec -T postgres psql -d averra -tAc'
-    const verifyDb = 'docker compose exec -T postgres psql -d averra_verify -tAc'
+    const liveDb =
+      "docker compose exec -T postgres psql -d averra -qtAc set local lock_timeout = '30s';"
+    const verifyDb =
+      "docker compose exec -T postgres psql -d averra_verify -qtAc set local lock_timeout = '30s';"
     expect(steps).toEqual([
       // Не осталось ли в томе служебных папок незаконченного восстановления
       expect.stringContaining('echo none'),
@@ -409,6 +419,7 @@ describe('внешнее хранилище', () => {
     const [name = ''] = srv.backups()
     const calls = srv.calls().filter((line) => line.includes('/backup:ro'))
     expect(calls.map((line) => line.replace(/^.*--config {2}/, ''))).toEqual([
+      `copyto /backup/SHA256SUMS averra:${name}/FORMAT-2`,
       `copy /backup averra:${name}`,
       `copyto /backup/SHA256SUMS averra:${name}/COMPLETE`,
     ])
@@ -416,6 +427,50 @@ describe('внешнее хранилище', () => {
     // Следующий бэкап не выгрузился: последней выгруженной остаётся прежняя
     expect(srv.run(['backup'], { rcloneFails: true }).status).toBe(0)
     expect(srv.state('remote-last.json')).toMatchObject({ name })
+  })
+
+  it('перед первым обновлением проверенная копия отложена до запуска старого backup', () => {
+    const guide =
+      readFileSync(
+        new URL('../../apps/docs/src/content/docs/install/updates.md', import.meta.url),
+        'utf8',
+      )
+        .split('### Первое обновление')[1]
+        ?.split('## Что происходит')[0] ?? ''
+    const old = spawnSync('git', ['show', 'v0.21.0:deploy/averra.sh'], { encoding: 'utf8' })
+    // В неглубокой копии без тега проверяем только порядок действий в инструкции.
+    if (old.status === 0) {
+      const srv = server({ env: [...s3, 'BACKUP_KEEP=1'] })
+      writeFileSync(join(srv.dir, 'averra.sh'), old.stdout)
+      const first = srv.run(['backup'], { now: '2020-01-01 UTC' })
+      expect(first.status, first.output).toBe(0)
+      const [name = ''] = srv.backups()
+      expect(srv.run(['verify', name]).status).toBe(0)
+      const saved = join(srv.fake, 'saved')
+      cpSync(join(srv.dir, 'backups', name), saved, { recursive: true })
+      expect(srv.run(['backup'], { rclonePartial: true }).status).toBe(0)
+      expect(purged(srv)).toContain(name)
+      expect(srv.backups()).not.toContain(name)
+      expect(readFileSync(join(saved, 'db.dump'), 'utf8')).toBe('DUMP 15\n')
+      expect(existsSync(join(saved, 'media.tar.gz'))).toBe(true)
+    }
+    expect(guide.indexOf('sudo cp -a')).toBeGreaterThan(0)
+    expect(guide.indexOf('sudo cp -a')).toBeLessThan(guide.indexOf('averra.sh backup'))
+  })
+
+  it.each([
+    ['COMPLETE без архива', /^.*media.tar.gz\n/m],
+    ['новая выгрузка без COMPLETE', /^.*\/COMPLETE\n/m],
+  ])('%s не вытесняет целую копию', (_title, lost) => {
+    const srv = server({ env: [...s3, 'BACKUP_KEEP=1'] })
+    expect(srv.run(['backup'], { now: '2020-01-02 UTC' }).status).toBe(0)
+    const name = srv.state('remote-last.json').name
+    const list = join(srv.fake, 'remote.list')
+    writeFileSync(list, readFileSync(list, 'utf8').replace(lost, ''))
+    const full = '20200101-000000-manual'
+    expect(srv.run(['backup'], { remote: [full], rcloneFails: true }).status).toBe(0)
+    expect(purged(srv)).not.toContain(full)
+    expect(purged(srv)).not.toContain(name)
   })
 
   it('в бакет нельзя писать, но можно удалять — последняя целая копия остаётся, даже старше срока', () => {
@@ -440,7 +495,7 @@ describe('внешнее хранилище', () => {
     srv.clearCalls()
     const run = srv.run(['backup'], { rclonePartial: true })
     expect(run.status, run.output).toBe(0)
-    expect(run.stdout).toContain(`Последняя целая копия там — ${first}`)
+    expect(run.stdout).toContain(`Последняя подтверждённая выгрузка — ${first}`)
     expect(purged(srv)).toEqual([])
     const [second = ''] = srv.backups()
     // Третья выгрузилась: лишние — и прежняя целая, и недописанная

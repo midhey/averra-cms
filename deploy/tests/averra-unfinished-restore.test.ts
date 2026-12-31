@@ -1,7 +1,7 @@
-import { mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { requestLine, server } from './averra-server'
+import { requestLine, script, server } from './averra-server'
 
 // Скрипт deploy/averra.sh: пока восстановление не закончено (или кончилось неудачей и прежние данные
 // не на месте), бэкап с чисткой по сроку, обновление и voice отказывают — база и картинки могут быть
@@ -354,4 +354,47 @@ describe('итог восстановления не записывается (�
     expect(db()).toBe('17')
     expect(srv.media()).toEqual(expect.arrayContaining(FILES))
   })
+})
+
+it('незавершённое обновление исключает восстановление', () => {
+  const srv = server({ external: true })
+  expect(srv.run(['backup']).status).toBe(0)
+  const [name = ''] = srv.backups()
+  writeFileSync(join(srv.dir, '.update-run'), 'PHASE=backup\n')
+  srv.clearCalls()
+  for (const args of [
+    ['restore', name],
+    ['restore-dump', join(srv.dir, 'backups', name, 'db.dump')],
+  ]) {
+    const run = srv.run([...args, '--yes'])
+    expect(run.status, run.output).toBe(1)
+    expect(run.stderr).toContain('обновление не закончено')
+  }
+  expect(srv.calls().join('\n')).not.toContain('--single-transaction')
+})
+
+it('два журнала после обрыва: доведение обновления ждёт возврата базы и сохраняет оба дампа', () => {
+  const srv = server({ external: true, env: S3 })
+  expect(
+    srv.run(['update', '--version', '0.7.0', '--yes'], { killOn: 'copy /backup' }).status,
+  ).toBe(3)
+  copyFileSync(script, join(srv.dir, 'averra.sh'))
+  const safetyDump = 'before-restore-20200101-000000.dump'
+  const mediaDump = 'before-restore-20200101-000001.dump'
+  for (const name of [safetyDump, mediaDump])
+    writeFileSync(join(srv.dir, 'backups', name), 'DUMP 17\n')
+  writeFileSync(join(srv.fake, 'running'), 'stopped\n')
+  writeFileSync(
+    join(srv.dir, 'state', 'restore-last.json'),
+    JSON.stringify({ result: 'in-progress', kind: 'backup', safetyDump, mediaDump }),
+  )
+  const run = srv.run(['update-resume'])
+  expect(readdirSync(join(srv.dir, 'backups'))).toEqual(
+    expect.arrayContaining([safetyDump, mediaDump]),
+  )
+  expect(run.status).toBe(3)
+  expect(srv.running()).toBe('stopped')
+  expect(srv.run(['status']).stdout).toContain(`backups/${mediaDump} --yes`)
+  expect(srv.run(['restore-dump', join(srv.dir, 'backups', mediaDump), '--yes']).status).toBe(0)
+  expect(srv.run(['update-resume']).status).toBe(0)
 })
