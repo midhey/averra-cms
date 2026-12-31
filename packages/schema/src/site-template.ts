@@ -5,7 +5,14 @@ import { Header } from './header'
 import { Uuid } from './id'
 import { LearnCabinetSettings } from './learn/cabinet-settings'
 import { MailTemplateText } from './mail-templates'
-import { ExistingPageSlug, MAIN_PAGE_SLUG, PageContent, PageSegment, PageTitle } from './page'
+import {
+  ExistingPageSlug,
+  MAIN_PAGE_SLUG,
+  PageContent,
+  PageSegment,
+  PageSlug,
+  PageTitle,
+} from './page'
 import {
   joinPageSlug,
   missingSection,
@@ -147,13 +154,24 @@ export const SiteTemplate = z
       })
     })
     const recordTypes = value.recordTypes ?? []
-    recordTypes.forEach(({ section }, index) => {
+    recordTypes.forEach(({ section, records }, index) => {
       if (section === null) return
       const message = slugs.has(section)
         ? recordSectionIssue(section)
         : `Страницы раздела /${section}/ в шаблоне нет`
-      if (message)
+      if (message) {
         ctx.addIssue({ code: 'custom', path: ['recordTypes', index, 'section'], message })
+        return
+      }
+      records.forEach(({ slug }, position) => {
+        const parsed = PageSlug.safeParse(joinPageSlug(section, slug))
+        if (!parsed.success)
+          ctx.addIssue({
+            code: 'custom',
+            path: ['recordTypes', index, 'records', position, 'slug'],
+            message: parsed.error.issues[0]?.message ?? 'Неверный адрес записи',
+          })
+      })
     })
     // Записи и страницы — одно пространство адресов: занятый дважды адрес не собрать
     const addresses = [

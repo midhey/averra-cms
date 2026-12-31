@@ -207,7 +207,7 @@ function withoutOrganization(
     if (secrets) text = text.replace(secrets, full ? '[Заполните своё]' : '…')
     return substitute === 'empty' && text === '…' ? '' : text
   }
-  const clean = (item: unknown, path: Path, own = false): unknown => {
+  const clean = (item: unknown, path: Path, own = false, block?: string): unknown => {
     if (typeof item === 'string') {
       if (UUID_ONLY.test(item) || isInternalLink(path.at(-1), item, own)) return item
       const text = cleanText(item, substitutes.get(pathKey(path)) ?? 'full')
@@ -218,20 +218,28 @@ function withoutOrganization(
       // Подстановка в пути robots.txt сломала бы директиву и не помогла бы на новом домене.
       if (pathKey(path) === 'site.settings.robotsRules')
         return item.filter((rule) => rule === cleanText(rule, 'full'))
-      return item.map((child, index) => clean(child, [...path, index], own))
+      return item.map((child, index) => clean(child, [...path, index], own, block))
     }
     if (item && typeof item === 'object') {
       const at = pathKey(path)
+      if (!own && /\.blocks\.\d+$/.test(at) && 'type' in item) block = String(item.type)
+      const reference = (key: string) =>
+        (block === 'record-fields' && /\.props\.items\.\d+$/.test(at) && key === 'field') ||
+        (block === 'record-list' &&
+          at.endsWith('.props') &&
+          ['recordType', 'relation', 'hiddenFields'].includes(key))
       return Object.fromEntries(
         Object.entries(item).map(([key, child]) => [
           key,
-          (own ? key === 'mediaId' : isReference(key, child) || isTypeReference(at, key)) ||
+          (own
+            ? key === 'mediaId'
+            : isReference(key, child) || isTypeReference(at, key) || reference(key)) ||
           (/^site\.header\.menu\.\d+$/.test(at) &&
             key === 'learn' &&
             LearnMenuTarget.safeParse(child).success) ||
           at.startsWith('site.settings.localBusiness.openingHours.')
             ? child
-            : clean(child, [...path, key], own || isOwnData([...path, key], item)),
+            : clean(child, [...path, key], own || isOwnData([...path, key], item), block),
         ]),
       )
     }

@@ -102,6 +102,64 @@ describe('шаблон сайта', () => {
     expect(JSON.stringify(all)).not.toContain('100 ₽')
   })
 
+  it('ключи полей и типов сохраняются при совпадении с реквизитами, текст заменяется', async () => {
+    await api.services()
+    await savePage('-uslugi', {
+      blocks: [
+        {
+          id: 'f',
+          type: 'record-fields',
+          props: { items: [{ field: 'price', title: 'Цена price' }] },
+        },
+        { id: 'l', type: 'record-list', props: { recordType: 'uslugi', hiddenFields: ['price'] } },
+      ],
+    })
+    const organization = Organization.parse({ name: 'price', address: { city: 'uslugi' } })
+    await db.update(sites).set({ settings: { organization } }).where(eq(sites.id, demoSiteId))
+    const { bytes } = await template()
+    const target = await api.createSite()
+    await restore(target, bytes)
+    const [page] = await db
+      .select()
+      .from(pages)
+      .where(and(eq(pages.siteId, target), eq(pages.slug, '-uslugi')))
+    expect(page?.published?.blocks).toMatchObject([
+      { props: { items: [{ field: 'price', title: 'Цена [Заполните своё]' }] } },
+      { props: { recordType: 'uslugi', hiddenFields: ['price'] } },
+    ])
+  })
+
+  it('импорт проверяет полный адрес каждой записи до записи данных', async () => {
+    await api.services()
+    await add('uslugi', 'remont')
+    const { json } = await template()
+    const type = json.recordTypes?.[0]
+    const record = type?.records[0]
+    if (!type || !record) throw new Error('Нет записи в шаблоне')
+    const segment = 'a'.repeat(64)
+    const section = [segment, segment, segment].join('/')
+    for (const slug of [segment, `${segment}/${segment}`, section]) {
+      json.pages.push({ slug, title: 'Раздел', content: { blocks: [] }, published: true })
+    }
+    type.section = section
+    const target = await api.createSite()
+    const archive = () => zipSync({ 'template.json': strToU8(JSON.stringify(json)) })
+    for (const slug of ['abcdef', 'index']) {
+      record.slug = slug
+      await expect(restore(target, archive())).rejects.toThrow()
+      expect(SiteTemplate.safeParse(json).error?.issues[0]?.path).toEqual([
+        'recordTypes',
+        0,
+        'records',
+        0,
+        'slug',
+      ])
+      expect(await db.select().from(recordTypes).where(eq(recordTypes.siteId, target))).toEqual([])
+    }
+    record.slug = 'abcde'
+    expect(await restore(target, archive())).toMatchObject({ records: 1 })
+  })
+
   it('реквизиты организации убраны и из записей, а связи и ключи целы', async () => {
     await filled()
     await savePage('-uslugi', {
