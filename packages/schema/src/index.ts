@@ -2,6 +2,7 @@ export {
   ApiError,
   DRAFT_CHANGED_CODE,
   describeApiError,
+  INVALID_PASSWORD_CODE,
   LOOK_LOCKED_CODE,
   NO_SITE_ACCESS_CODE,
   PAID_ACCESS_CODE,
