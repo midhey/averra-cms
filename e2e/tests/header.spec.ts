@@ -116,7 +116,10 @@ async function expectCondensedCenter(
   const siteHeader = visit.page.locator('header[data-site-header]')
   await expect(siteHeader).not.toHaveAttribute('data-condensed', '')
   const fullHeight = (await siteHeader.boundingBox())?.height ?? 0
-  await visit.page.evaluate('window.scrollTo(0, 900)')
+  // Шапка собирается, когда из окна ушла метка высотой 7rem (112 px): на странице, которой
+  // некуда прокручиваться, она осталась бы полной, и ожидание ниже упало бы без объяснения
+  const scrolled = await visit.page.evaluate('(window.scrollTo(0, 900), window.scrollY)')
+  expect(scrolled, `страница прокручивается дальше метки: ${where}`).toBeGreaterThan(112)
   await expect(siteHeader).toHaveAttribute('data-condensed', '')
   // Сборка анимируется: меряем, когда закончились переходы шапки и её частей (getAnimations()
   // пересчитывает стили, поэтому переходы после смены data-condensed уже в списке)
@@ -654,6 +657,11 @@ test('«Минимум» с самой длинной кнопкой, телеф
               image: { mediaId: photo, alt: 'Ванная' },
             },
           },
+          // Текст под первым экраном, чтобы странице было куда прокручиваться: собранную шапку
+          // ниже смотрят после прокрутки. Один первый экран с San Francisco в macOS не выше окна
+          // 900 px, и прокрутки нет вовсе, а с DejaVu Sans (им system-ui выходит в Linux, он
+          // шире) выше окна всего на полторы сотни пикселей
+          { id: 'about', type: 'text', props: { body: 'О нас. '.repeat(400) } },
         ],
       },
     },
